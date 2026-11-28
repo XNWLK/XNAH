@@ -225,6 +225,8 @@ local function buildWindowSettings(s, c)
 	get, set = boolSetting("openWithAH")
 	c.check(10, -242, "Open with the auction house", get, set,
 		"XNAH's window opens by itself beside the auction house window (and closes with it). Opened by hand, it stays.")
+	get, set = boolSetting("debug")
+	c.check(290, -242, "Debug messages in chat", get, set)
 	c.check(10, -266, "Extra columns in the auction house lists", function() return X.S().ahColumns end, function(on)
 		X.S().ahColumns = on
 		if X.AHPanel then X.AHPanel.FillLists() end
@@ -234,21 +236,24 @@ local function buildWindowSettings(s, c)
 		X.S().minimap.hide = not on
 		UI.UpdateMinimap()
 	end)
-	get, set = boolSetting("listSpark")
-	c.check(290, -290, "7-day price lines in the tracked list", get, set,
-		"A small line in each row of your tracked list (Items) showing the price of the last 7 days: green = it went up, " ..
-		"red = it went down, grey = about the same.")
-	c.check(10, -314, "All my characters are on one realm", function() return X.S().oneRealm end, function(on)
+	c.check(290, -290, "All my characters are on one realm", function() return X.S().oneRealm end, function(on)
 		X.S().oneRealm = on
 		if on and X.CheckRealm then X.CheckRealm() end
 	end, "On: XNAH keeps one set of prices, whatever realm number the game gives (it is not always the same). " ..
 		"Prices kept under other realm numbers are joined in. Off: a set per realm (for characters on several realms).")
 	get, set = boolSetting("awayLine")
-	c.check(10, -338, "Welcome back lines", get, set,
+	c.check(290, -314, "Welcome back lines", get, set,
 		"A chat line when you log in after a while (your auctions that ran out, gold in mailboxes) and at the mailbox " ..
 		"(what sold, came back or was bought since you were last there).")
-	get, set = boolSetting("debug")
-	c.check(290, -338, "Debug messages in chat", get, set)
+	-- the tracked list (Items): one under the other (the second is long, it takes the whole row)
+	get, set = boolSetting("listSpark")
+	c.check(10, -314, "7-day price lines in the tracked list", get, set,
+		"A small line in each row of your tracked list (Items) showing the price of the last 7 days: green = it went up, " ..
+		"red = it went down, grey = about the same.")
+	get, set = boolSetting("listClickSearch")
+	c.check(10, -338, "Clicking a tracked item searches it in the auction house", get, set,
+		"On: while the auction house is open, a click on an item of your tracked list (Items) also searches it there, " ..
+		"and a double-click opens its page there.\nOff: a double-click searches it, and the next click opens its page.")
 end
 
 -- the lines XNAH adds to item tooltips, alt-click, items never suggested

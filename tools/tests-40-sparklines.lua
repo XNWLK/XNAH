@@ -278,3 +278,36 @@ T.scene("40 column hovers: the tracked list, Your gold and Settings explain ever
 	T.ok("and that it sorts", has(W.tipText(), "Click to sort"), W.tipText())
 	W.unhover(best.headerButtons[10])
 end)
+
+-- the column titles of the tracked list on one line each (v0.12.3 in the game: "7 days" broke onto two lines, its "7"
+-- up against the Your order button above the list). The stand-in has no real layout: the places come from the anchors;
+-- text widths at 5.5 per letter (the game's small font: "7 days" did not fit 30, "% usual" fitted 40)
+T.scene("40 sparklines: the tracked list's column titles fit on one line, under the Your order button", function()
+	local X = W.start()
+	daily(X, "2589", 7, function(d) return 100 + (6 - d) * 10 end, "Linen Cloth")
+	X.SetWatched("2589", true)
+	local panel = openItems(X)
+	local tbl = panel.tbl
+	local hs = tbl.headers or {}
+	local function wide(hdr) return #W.plain(hdr.text or "") * 5.5 end
+	T.check("five titles", #hs, 5)
+	for i, hdr in ipairs(hs) do
+		local title = W.plain(hdr.text or "")
+		T.ok("title " .. i .. " (" .. title .. "): one line, no word wrap", not hdr:CanWordWrap())
+		T.ok("title " .. i .. " (" .. title .. "): its text fits its width", wide(hdr) <= hdr:GetWidth(), wide(hdr) .. " > " .. hdr:GetWidth())
+	end
+	T.check("the 7-day title keeps its words", W.plain(hs[5].text or ""), "7 days")
+	T.ok("the 7-day title: wider than in v0.12.3 (30, where it broke in two)", hs[5]:GetWidth() > 30)
+	-- sorted by the 7-day lines: its sort mark fits too (the last title may use the room above the scroll bar)
+	tbl.headerButtons[5]:Click()
+	W.advance(0.3)
+	T.ok("sorted: the 7-day title with its mark fits", wide(hs[5]) <= hs[5]:GetWidth(), W.plain(hs[5].text or "") .. " " .. wide(hs[5]) .. " > " .. hs[5]:GetWidth())
+	local p = hs[5].points[1]
+	T.ok("the last title stays inside the list", p and p[4] + hs[5]:GetWidth() <= tbl:GetWidth(), p and (p[4] + hs[5]:GetWidth()))
+	-- one line high: the titles' top stays below the Your order button's bottom (both from the panel's top)
+	local top = tbl.points[1][3] + p[5] + hs[5]:GetStringHeight()
+	local o = panel.order.points[1]
+	local orderBottom = o[3] - panel.order:GetHeight()
+	T.ok("the titles stay below the Your order button", top < orderBottom, top .. " >= " .. orderBottom)
+	T.check("no errors", #W.errors, 0)
+end)

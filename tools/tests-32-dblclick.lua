@@ -294,9 +294,9 @@ T.scene("dblclick: a changed game window never throws an error; hints; other lis
 	W.hover(row)
 	local lines = {}
 	for _, l in ipairs(W.env.GameTooltip.lines or {}) do lines[#lines + 1] = W.plain(tostring(l[1])) end
-	T.ok("row tooltip: the double-click", has(table.concat(lines, "\n"), "Double-click"), table.concat(lines, " / "))
+	T.ok("row tooltip: the click and the double-click", has(table.concat(lines, "\n"), "Click: search it in the auction house; double-click: open its page there"), table.concat(lines, " / "))
 	W.unhover(row)
-	T.ok("Items view hint", has(panel.hint.text, "Double-click an item on the left"), panel.hint.text)
+	T.ok("Items view hint", has(panel.hint.text, "With the auction house open: click: search it in the auction house; double-click: open its page there."), panel.hint.text)
 	-- the Market list: no double-click (a click there moves to the Items view)
 	X.UI.Open("market")
 	W.advance(0.3)

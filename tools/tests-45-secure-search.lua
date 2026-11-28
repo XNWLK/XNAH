@@ -2,10 +2,13 @@
 -- house, through a secure button of the game's kind (SecureActionButtonTemplate, type = "click", clickbutton = the
 -- Search button: SearchClick.lua). The stand-in of that template and of combat is tools/world-secure.lua; the auction
 -- house window (with its Search button and StartSearch, run as the game's own code) is tools/world-ahpanel.lua.
--- Checked: a click picks the item, a double-click searches through the secure button and the game's StartSearch runs
--- as the game's own code; nothing XNAH writes reaches the auction house's tables; right-click and dragging still work
--- through the button; in combat nothing of it changes (and it is placed again after combat); XNAH's own search of the
--- item waits for the double-click time and for the game's answer.
+-- Checked: with the setting listClickSearch on (the default, v0.12.4) a click picks the item AND searches it through
+-- the secure button (the game's StartSearch runs as the game's own code), but not when the game's list or the item's
+-- page already shows it; a double-click opens its page when the answer is in by then, else the next click does;
+-- with the setting off (the v0.12.3 way) a click only picks and a double-click searches. Nothing XNAH writes reaches
+-- the auction house's tables; right-click and dragging still work through the button and never search; in combat
+-- nothing of it changes (and it is placed again after combat); XNAH's own search of the item waits for the
+-- double-click time and for the game's answer.
 -- Every scene title starts with "45" (node tools/test.js 45).
 
 local function has(text, part) return type(text) == "string" and text:find(part, 1, true) ~= nil end
@@ -14,8 +17,10 @@ local function history(X, key, usual, minNow, name)
 	for d = 20, 1, -1 do X.Record(key, now - d * 86400, usual, usual, 100, 10, name, 1) end
 	X.Record(key, now, minNow, usual, 100, 10, name, 1)
 end
-local function setup()
+-- old = true: the setting "Clicking a tracked item searches it in the auction house" off (the v0.12.3 way)
+local function setup(old)
 	local X = W.start()
+	if old then X.S().listClickSearch = false end
 	history(X, "2589", 50, 40, "Linen Cloth")
 	history(X, "15210:-19", 50000, 60000, "Raider Shortsword of the Bear")
 	history(X, "4306", 1000, 900, "Silk Cloth")
@@ -65,8 +70,8 @@ local function searchesOf(key)
 	return n
 end
 
-T.scene("45 secure search: a click picks, a double-click presses the game's own Search button", function()
-	local X, panel, f = setup()
+T.scene("45 secure search, setting off: a click picks, a double-click presses the game's own Search button", function()
+	local X, panel, f = setup(true)
 	local box = f.SearchBar.SearchBox
 	T.ok("no secure button before the mouse is on a row", not (X.UI.SearchClickButton() and X.UI.SearchClickButton():IsShown()))
 	local row = rowOf(panel, "2589")
@@ -281,12 +286,13 @@ T.scene("45 secure search: right-click and dragging still work through the secur
 	T.check("dropped: nothing pressed, no search", #W.secureActions + #W.browseQueries, 0)
 	T.ok("still there", c:IsShown())
 	T.ok("its hover: the item of that row", has(tipText(), "Linen Cloth"), tipText())
-	-- a click right after the drag picks again, a double-click searches
+	-- a click right after the drag picks again and searches; a double-click then opens its page
 	click(c)
 	T.check("the next click picks", X.UI.itemKey, "2589")
+	T.check("and searches", (W.browseQueries[1] or {}).searchString, "Linen Cloth")
 	W.advance(1)
 	dbl(c)
-	T.check("and a double-click searches", (W.browseQueries[1] or {}).searchString, "Linen Cloth")
+	T.check("a double-click then opens its page", W.ahRowClicks, 1)
 	-- a drag that starts and ends on the same row with a double-click before it: no search from the drag's click
 	W.advance(1)
 	click(c)
@@ -396,5 +402,292 @@ T.scene("45 secure search: only while the auction house is open; it goes away wi
 	W.advance(0.1)
 	T.ok("XNAH's window closed: hidden", not c:IsShown())
 	T.check("nothing refused", table.concat(W.blocked, ", "), "")
+	T.check("no errors", #W.errors, 0)
+end)
+
+-- [[ the setting on (the default): a click searches, a double-click opens the page ]]
+local HINT = "once more in XNAH's list to open its page in the auction house."
+local function mode(f) return f.displayMode and f.displayMode.name end
+
+T.scene("45 click search: a single click searches through the game's own code, and says nothing in chat", function()
+	local X, panel, f = setup()
+	T.ok("on by default", X.S().listClickSearch == true)
+	local box = f.SearchBar.SearchBox
+	T.ok("the Items hint says what a click does", has(W.plain(panel.hint.text or ""), "click: search it in the auction house; double-click: open its page there"), panel.hint.text)
+	local c = onRow(X, rowOf(panel, "2589"))
+	if not c then T.ok("a secure button", false) return end
+	T.ok("the row's hover says what a click does", has(tipText(), "Click: search it in the auction house; double-click: open its page there"), tipText())
+	X.UI.ShowItem("4306")
+	W.advance(1)
+	clear(f.calls) clear(f.gameCalls)
+	local chat, before = #W.chat, searchesOf("2589")
+	click(c)
+	T.check("click: shown in XNAH", X.UI.itemKey, "2589")
+	T.check("click: the name in the game's search box", box.text, "Linen Cloth")
+	T.check("click: the secure part pressed a button", table.concat(W.secureActions, ","), "click")
+	T.check("click: the game's own StartSearch ran, as the game's code", f.gameCalls[1], "search")
+	T.check("click: XNAH called nothing of the game's window", table.concat(f.calls, " | "), "")
+	T.check("click: one search of the game's list", #W.browseQueries, 1)
+	T.check("click: sent by the game's own code", (W.browseQueries[1] or {}).byGame, true)
+	T.check("click: searched for its name", (W.browseQueries[1] or {}).searchString, "Linen Cloth")
+	T.check("click: the setting cleared again afterwards", c.attr.type, nil)
+	T.check("click: no chat line", #W.chat - chat, 0)
+	-- XNAH's own search of the item (for Buy cheapest now) waits for the game's answer, at most 3 s
+	W.advance(0.4)
+	T.check("click: XNAH's own search waits for the answer", searchesOf("2589") - before, 0)
+	W.advance(0.8)
+	T.check("the game's list shows the answer", listNames(), "Linen Cloth")
+	T.ok("after the answer: XNAH's own search of the item", searchesOf("2589") - before >= 1, searchesOf("2589") - before)
+	T.check("a plain click's answer: no hint line", #W.said(HINT), 0)
+	T.check("a plain click's answer: no page opened", W.ahRowClicks, 0)
+	-- a slow answer: XNAH's own search goes after 3 s at most
+	W.advance(1)
+	c = onRow(X, rowOf(panel, "4306"))
+	W.browseLag = 10
+	before = searchesOf("4306")
+	click(c)
+	T.check("another item: searched", (W.browseQueries[2] or {}).searchString, "Silk Cloth")
+	W.advance(2.5)
+	T.check("no answer yet: XNAH's own search still waits", searchesOf("4306") - before, 0)
+	W.advance(1)
+	T.ok("no answer after 3 s: XNAH's own search goes", searchesOf("4306") - before >= 1, searchesOf("4306") - before)
+	T.check("no buying, posting or cancelling", #W.restrictedCalls, 0)
+	T.check("nothing refused by the game", table.concat(W.blocked, ", "), "")
+	T.check("no errors", #W.errors, 0)
+end)
+
+T.scene("45 click search: no search when the game's list or the item's page already shows the item", function()
+	local X, panel, f = setup()
+	local c = onRow(X, rowOf(panel, "2589"))
+	if not c then T.ok("a secure button", false) return end
+	click(c)
+	W.advance(1.2)
+	T.check("the first click searched", #W.browseQueries, 1)
+	-- the list shows it now: a click only picks
+	X.UI.ShowItem("4306")
+	W.advance(1)
+	local actions = #W.secureActions
+	click(c)
+	T.check("list shows it: picked", X.UI.itemKey, "2589")
+	T.check("list shows it: no search", #W.browseQueries, 1)
+	T.check("list shows it: nothing pressed", #W.secureActions - actions, 0)
+	T.check("list shows it: no page", mode(f), "Buy")
+	-- a click while a search of it is on its way: no second search
+	W.advance(1)
+	c = onRow(X, rowOf(panel, "4306"))
+	click(c)
+	W.advance(0.3)
+	T.check("a search on its way: the first went out", #W.browseQueries, 2)
+	X.UI.ShowItem("2589")
+	click(c) -- (0.3 s later: a double-click; its second click waits for the answer)
+	T.check("a search on its way: no second search", #W.browseQueries, 2)
+	-- its page is open in the game's window: a click only picks
+	W.advance(1.5)
+	W.ahRows("browse", {W.ahBrowseResult(15210, 60000, 1, -19)})
+	W.ahClickRow(1)
+	T.check("the game's window on the page of the sword", mode(f), "ItemBuy")
+	W.advance(1)
+	c = onRow(X, rowOf(panel, "15210:-19"))
+	actions = #W.secureActions
+	click(c)
+	T.check("its page open: picked", X.UI.itemKey, "15210:-19")
+	T.check("its page open: no search", #W.browseQueries, 2)
+	T.check("its page open: the page stays", mode(f), "ItemBuy")
+	T.check("its page open: nothing pressed", #W.secureActions - actions, 0)
+	-- another item's page open: the click searches, the game goes back to its list
+	W.advance(1)
+	clear(f.calls) clear(f.gameCalls)
+	c = onRow(X, rowOf(panel, "2589"))
+	click(c)
+	T.check("from another item's page: searched", (W.browseQueries[3] or {}).searchString, "Linen Cloth")
+	T.check("from another item's page: by the game's own code", (W.browseQueries[3] or {}).byGame, true)
+	T.check("from another item's page: back on the game's list", mode(f), "Buy")
+	T.check("from another item's page: XNAH called nothing of the game's window", table.concat(f.calls, " | "), "")
+	T.check("no errors", #W.errors, 0)
+end)
+
+T.scene("45 click search: a double-click with a fast answer opens the item's page", function()
+	local X, panel, f = setup()
+	W.browseLag = 0.05
+	local c = onRow(X, rowOf(panel, "4306"))
+	if not c then T.ok("a secure button", false) return end
+	clear(f.calls) clear(f.gameCalls)
+	click(c)
+	W.advance(0.3) -- (the answer came after 0.05 s; still within the double-click time)
+	T.check("the answer is in", listNames(), "Silk Cloth")
+	click(c)
+	T.check("double-click: one search only", #W.browseQueries, 1)
+	T.check("double-click: the game's own row click ran", W.ahRowClicks, 1)
+	T.check("double-click: its page is open", mode(f), "CommoditiesBuy")
+	T.check("double-click: the page of that item", f.CommoditiesBuyFrame.itemID, 4306)
+	T.ok("double-click: opened by the game's own code", has(table.concat(f.gameCalls, " | "), "open 4306:0"), table.concat(f.gameCalls, " | "))
+	T.check("double-click: XNAH called nothing of the game's window", table.concat(f.calls, " | "), "")
+	T.check("double-click: no hint line", #W.said(HINT), 0)
+	T.check("the setting cleared again afterwards", c.attr.type, nil)
+	-- the list already shows an item at the first click: the second click opens its page
+	f:SetDisplayMode(W.env.AuctionHouseFrameDisplayMode.Buy)
+	W.ahRows("browse", {W.ahBrowseResult(2589, 40, 60), W.ahBrowseResult(4306, 900, 40)})
+	f.BrowseResultsFrame.browseResults = {W.ahBrowseResult(2589, 40, 60), W.ahBrowseResult(4306, 900, 40)}
+	W.advance(1)
+	c = onRow(X, rowOf(panel, "2589"))
+	local n = #W.browseQueries
+	dbl(c)
+	T.check("listed already: no search", #W.browseQueries, n)
+	T.check("listed already: its page", f.CommoditiesBuyFrame.itemID, 2589)
+	T.check("listed already: the game's row click", W.ahRowClicks, 2)
+	T.check("nothing refused by the game", table.concat(W.blocked, ", "), "")
+	T.check("no errors", #W.errors, 0)
+end)
+
+T.scene("45 click search: a double-click with a slow answer: the next click opens the page", function()
+	local X, panel, f = setup()
+	local c = onRow(X, rowOf(panel, "2589"))
+	if not c then T.ok("a secure button", false) return end
+	dbl(c) -- (the answer takes 0.5 s: the second click comes first)
+	T.check("double-click: one search", #W.browseQueries, 1)
+	T.check("double-click: no page yet", W.ahRowClicks, 0)
+	W.advance(1.2)
+	T.check("the answer came: the list shows it", listNames(), "Linen Cloth")
+	T.check("the answer came: nothing opened by itself", W.ahRowClicks, 0)
+	T.check("the answer came: the game's list stays", mode(f), "Buy")
+	T.check("the answer came: the one-time line", #W.said(HINT), 1)
+	click(c)
+	T.check("the next click: the game's row click", W.ahRowClicks, 1)
+	T.check("the next click: its page", mode(f), "CommoditiesBuy")
+	T.check("the next click: no second search", #W.browseQueries, 1)
+	-- once more with another item: the line is said once a session
+	W.advance(1)
+	c = onRow(X, rowOf(panel, "4306"))
+	dbl(c)
+	T.check("from the page: searched, back on the list", mode(f), "Buy")
+	W.advance(1.2)
+	T.check("the line only once", #W.said(HINT), 1)
+	click(c)
+	T.check("the next click: its page", f.CommoditiesBuyFrame.itemID, 4306)
+	-- a plain click later (no double-click) never opens a page by itself
+	W.advance(1)
+	c = onRow(X, rowOf(panel, "15210:-19"))
+	click(c)
+	W.advance(1.2)
+	local clicks = W.ahRowClicks
+	W.advance(1)
+	click(c)
+	T.check("a plain click after a plain click's search: no page", W.ahRowClicks, clicks)
+	T.check("a plain click after it: no second search", #W.browseQueries, 3)
+	T.check("no errors", #W.errors, 0)
+end)
+
+T.scene("45 click search: the setting off gives the v0.12.3 way (from the Settings tick box)", function()
+	local X, panel, f = setup()
+	X.UI.Open("scan")
+	W.advance(0.3)
+	local box = W.findButton("Clicking a tracked item searches it in the auction house", X.UI.tabs.scan.panel)
+	T.ok("a tick box in Settings", box ~= nil)
+	if not box then return end
+	box:Click()
+	W.advance(0.3)
+	T.check("off", X.S().listClickSearch, false)
+	X.UI.Open("items")
+	W.advance(0.3)
+	T.ok("off: the Items hint says double-click", has(W.plain(panel.hint.text or ""), "double-click: search it in the auction house"), panel.hint.text)
+	local c = onRow(X, rowOf(panel, "2589"))
+	if not c then T.ok("a secure button", false) return end
+	T.ok("off: the row's hover says double-click", has(tipText(), "Double-click: search it in the auction house (then a click opens its page there)"), tipText())
+	click(c)
+	T.check("off: a click picks", X.UI.itemKey, "2589")
+	T.check("off: a click does not search", #W.browseQueries, 0)
+	W.advance(1)
+	dbl(c)
+	T.check("off: a double-click searches", (W.browseQueries[1] or {}).searchString, "Linen Cloth")
+	T.check("off: with its chat line", #W.said("searching the auction house for Linen Cloth."), 1)
+	W.advance(1.2)
+	T.check("off: the answer arms the next click (the line)", #W.said(HINT), 1)
+	click(c)
+	T.check("off: the next click opens its page", W.ahRowClicks, 1)
+	-- kept after a reload
+	X = W.reload()
+	T.check("still off after a reload", X.S().listClickSearch, false)
+	T.check("no errors", #W.errors, 0)
+end)
+
+T.scene("45 click search: dragging and right-clicking never search", function()
+	local X, panel, f = setup()
+	local tbl = panel.tbl
+	local function rowY(i) return (tbl:GetTop() - 2 - (i - 0.5) * tbl.rowH) * tbl:GetEffectiveScale() end
+	local function gapY(g) return (tbl:GetTop() - 2 - g * tbl.rowH) * tbl:GetEffectiveScale() end
+	local x = 30 * tbl:GetEffectiveScale()
+	local c = onRow(X, tbl.rows[1])
+	if not c then T.ok("a secure button", false) return end
+	click(c, "RightButton")
+	T.ok("right-click: the item menu", X.K.MenuShown())
+	X.K.CloseMenu()
+	click(c, "RightButton")
+	click(c, "RightButton")
+	X.K.CloseMenu()
+	T.check("right-clicks: no search", #W.browseQueries, 0)
+	T.check("right-clicks: nothing pressed", #W.secureActions, 0)
+	-- a drag from row 1 to below row 3
+	W.advance(1)
+	c = onRow(X, tbl.rows[1])
+	W.mouseDown(c, x, rowY(1))
+	W.mouseMove(x, rowY(1) - 8)
+	W.advance(0.1)
+	W.mouseMove(x, gapY(3) - 2, tbl.rows[3])
+	W.advance(0.1)
+	W.mouseUp()
+	W.advance(0.1)
+	T.check("the drag: moved", tbl.items[3].key, "2589")
+	T.check("the drag: no search", #W.browseQueries, 0)
+	T.check("the drag: nothing pressed", #W.secureActions, 0)
+	-- a drag right after a click: only the click searched
+	W.advance(1)
+	c = onRow(X, tbl.rows[1])
+	click(c)
+	T.check("a click: searched", #W.browseQueries, 1)
+	W.mouseDown(c, x, rowY(1))
+	W.mouseMove(x, rowY(1) - 10)
+	W.advance(0.05)
+	W.mouseMove(x, rowY(1))
+	W.advance(0.05)
+	W.mouseUp()
+	W.advance(0.1)
+	T.check("then a short drag: no second search, no page", #W.browseQueries + W.ahRowClicks, 1)
+	T.check("no errors", #W.errors, 0)
+end)
+
+T.scene("45 click search: in combat a click only picks; nothing is changed or refused", function()
+	local X, panel, f = setup()
+	local row = rowOf(panel, "2589")
+	local c = onRow(X, row)
+	if not c then T.ok("a secure button", false) return end
+	W.enterCombat()
+	T.ok("combat: hidden", not c:IsShown())
+	row:Click("LeftButton")
+	T.check("combat: a click on the row picks", X.UI.itemKey, "2589")
+	T.check("combat: no search", #W.browseQueries, 0)
+	T.check("combat: nothing pressed", #W.secureActions, 0)
+	W.leaveCombat()
+	W.advance(0.1)
+	-- combat that starts before XNAH hears of it: the button stays, a click on it changes nothing
+	c = onRow(X, row)
+	W.enterCombat(true)
+	T.ok("late: still there", c:IsShown())
+	W.advance(1)
+	X.UI.ShowItem("4306")
+	click(c)
+	T.check("late: a click picks", X.UI.itemKey, "2589")
+	T.check("late: no search", #W.browseQueries, 0)
+	T.check("late: nothing pressed", #W.secureActions, 0)
+	W.unhover(c)
+	W.advance(0.2)
+	T.check("late: nothing refused", table.concat(W.blocked, ", "), "")
+	W.leaveCombat()
+	W.advance(0.2)
+	-- after combat: a click searches again
+	c = onRow(X, row)
+	W.advance(1)
+	click(c)
+	T.check("after combat: a click searches", (W.browseQueries[1] or {}).byGame, true)
+	T.check("nothing refused by the game", table.concat(W.blocked, ", "), "")
 	T.check("no errors", #W.errors, 0)
 end)

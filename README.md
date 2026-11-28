@@ -15,8 +15,9 @@ itself smaller to fit there; `/xnah`, the minimap button or a key binding open i
 how old the last scan is, **Full scan**, **Scan tracked**, a **Find** box and the Settings gear.
 
 - **Items**: your tracked items on the left (add any item, its price, % of its usual price, trend and a small line of
-  its last 7 days - green when it went up, red when it went down; sort by it, or hide it in Settings; double-click an
-  item to put its name in the game's auction house search box - then press Enter there to search),
+  its last 7 days - green when it went up, red when it went down; sort by it, or hide it in Settings; while the auction
+  house is open, a click on an item also searches it there and a double-click opens its page there - Settings can
+  switch this back to "double-click searches, the next click opens its page"),
   and everything about the item you pick on the right, on six pages:
   - **Overview**:
     - 12 numbers, each explained in plain words when you point at it: cheapest now, market value, usual price, now vs

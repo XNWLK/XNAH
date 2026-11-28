@@ -211,6 +211,7 @@ function W.reset()
 	W.searches = {}        -- every search sent: {key, t}
 	W.browse = {}
 	W.throttleUntil = 0
+	W.browseLag = 0.5 -- seconds until the server answers a browse search (a scene may make it quicker)
 	W.merchant = {}        -- {{itemID, price (for stackCount), stackCount, numAvailable (-1 = unlimited)}}
 	W.npc = nil
 	W.recipes = {}         -- [rid] = {name, out, qMin, qMax, reagents = {{itemID, count}}, learned, prof}
@@ -405,6 +406,10 @@ function Frame:IsEnabled() return not self.disabled end
 function Frame:GetStringWidth() return #(tostring(self.text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) * 6 end
 function Frame:GetUnboundedStringWidth() return self:GetStringWidth() end
 function Frame:GetStringHeight() return 12 end
+-- word wrap of a text (the game: on unless switched off); CanWordWrap tells it (GetWordWrap: the stand-in only)
+function Frame:SetWordWrap(v) self.wordWrap = v and true or false end
+function Frame:GetWordWrap() return self.wordWrap ~= false end
+Frame.CanWordWrap = Frame.GetWordWrap
 function Frame:GetLineHeight() return 12 end
 function Frame:GetNumLines() return 1 end
 function Frame:GetFont() return "Fonts\\FRIZQT__.TTF", 12, "" end
@@ -608,7 +613,7 @@ local function sendBrowseQuery(query)
 	if not W.ahOpen then return end
 	W.throttleUntil = W.NOW + 0.1
 	local text = (query and query.searchString or ""):lower()
-	W.after(0.5, function()
+	W.after(W.browseLag or 0.5, function()
 		local rows, order = {}, {}
 		for _, a in ipairs(W.ah) do
 			local name = W.itemName(a.itemID, a.suffix) or ""

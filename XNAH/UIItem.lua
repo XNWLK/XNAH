@@ -84,12 +84,26 @@ X.Default("listSpark", true) -- the small 7-day price line in each row of the tr
 local function sparkOn() return X.S().listSpark ~= false end
 -- the line of an item (false: none; nil: not worked out yet, next frame - at most a few ms of work a frame)
 local function sparkOf(key) if sparkOn() then return X.Spark(key, true) end return false end
+-- a click on a tracked item searches it in the game's auction house, a double-click opens its page there (SearchClick.lua;
+-- off: the double-click searches, the next click opens the page - the v0.12.3 way)
+X.Default("listClickSearch", true)
+function X.ClickSearchOn() return X.S().listClickSearch ~= false end
+-- what clicks on a tracked item do, for the hovers and the hint
+local function clickWords()
+	if X.ClickSearchOn() then return "Click: search it in the auction house; double-click: open its page there" end
+	return "Double-click: search it in the auction house (then a click opens its page there)"
+end
 local LIST_COLUMNS = {
-	{"Item", 96, "LEFT", text = function(r) return X.ItemIcon(X.KeyID(r.key), 12) .. " " .. X.ItemText(r.key) end,
+	{"Item", 90, "LEFT", text = function(r) return X.ItemIcon(X.KeyID(r.key), 12) .. " " .. X.ItemText(r.key) end,
 		sort = function(r) return (X.ItemName(r.key) or r.key):lower() end, desc = false,
-		tip = "The items you track. Click one to see everything about it on the right, right-click it for more (like Stop tracking), " ..
-			"double-click it to search it on the auction house (while it is open). " ..
-			"Press on a row and drag it up or down to move it: the list keeps your own order (the Your order button above it)."},
+		tip = function()
+			local what = X.ClickSearchOn()
+				and "Click one to see everything about it on the right; while the auction house is open the click also searches it " ..
+					"there, and a double-click opens its page there. "
+				or "Click one to see everything about it on the right, double-click it to search it on the auction house (while it is open). "
+			return "The items you track. " .. what .. "Right-click it for more (like Stop tracking). " ..
+				"Press on a row and drag it up or down to move it: the list keeps your own order (the Your order button above it)."
+		end},
 	{"Cheapest", 62, "RIGHT", text = function(r)
 		local it = X.Items()[r.key]
 		local cur = it and it.cur
@@ -108,7 +122,7 @@ local LIST_COLUMNS = {
 		tip = "Which way the price went over the last 14 days. Green plus: rising (two: fast). Red minus: falling (two: " ..
 			"fast). Grey =: about the same."},
 	-- the line itself is drawn over this cell (drawSpark); "-" when there is no line (fewer than 2 days with a price)
-	{"7 days", 34, "LEFT", text = function(r)
+	{"7 days", 40, "LEFT", text = function(r)
 		if not sparkOn() or sparkOf(r.key) ~= false then return "" end
 		return GREY .. "  -|r"
 	end, sort = function(r) local c = sparkOf(r.key) return c and c.change or nil end,
@@ -184,7 +198,8 @@ local function buildList(panel)
 	panel.showing:SetPoint("TOPLEFT", 0, -30)
 	panel.showing:SetWidth(LIST_W - 82)
 	panel.showing:SetWordWrap(false)
-	-- click: shown on the right; double-click: its name goes into the game's own auction house search box
+	-- click: shown on the right (and, through SearchClick.lua's secure button over the row, searched in the game's auction
+	-- house); double-click: its page there
 	local tbl = K.Table(panel, LIST_W, UI.H - 62, LIST_COLUMNS, function(row, button, rowFrame)
 		if justDragged or (drag and drag.on) then justDragged = false return end -- (a row was dragged, not clicked)
 		-- a click that reached the row itself (SearchClick.lua: noted for the double-click; true = it was the second
@@ -196,10 +211,16 @@ local function buildList(panel)
 		if X.ahOpen and X.HoldSearches then X.HoldSearches(X.DOUBLE_CLICK) end
 		UI.ShowItem(row.key)
 	end, function(row)
-		-- (only when XNAH's secure button is not over the row, in combat say: SearchClick.lua does the double-click)
+		-- (only when XNAH's secure button is not over the row, in combat say: SearchClick.lua does the clicks)
 		UI.ShowInAuctionHouse(row.key) -- (the first press of the double-click already showed it on the right)
-	end, "Double-click: search it in the auction house (then a click opens its page there)")
+	end, clickWords)
 	tbl:SetPoint("TOPLEFT", 0, -62)
+	-- the column titles on one line each (v0.12.3 in the game: "7 days" broke onto two lines and its "7" reached the Your
+	-- order button above). The last title may also use the room above the scroll bar (its sort mark then fits too)
+	for i, hdr in ipairs(tbl.headers or {}) do
+		hdr:SetWordWrap(false)
+		if i == #tbl.headers then hdr:SetWidth(LIST_COLUMNS[i][2] - 4 + 12) end
+	end
 	-- no column sort at first: your own order (a column you clicked last time is remembered by the table)
 	-- after each redraw (sorting, scrolling): the 7-day lines, and the item shown marked; lines that had to wait for the
 	-- next frame: sorted and drawn again then
@@ -1214,8 +1235,7 @@ local function build(panel)
 	buildBuy(panel, a)
 	panel.pages = UI.PageBar(a, PAGES, {x = 0, y = PAGE_BUTTONS_Y, px = 0, py = PAGE_Y, pw = AW, ph = PAGE_H, name = "items",
 		pick = function(key) X.S().itemPage = key refresh(panel) end})
-	panel.hint = K.Label(panel, "Pick an item on the left, type a name in Add an item, or use Find at the top: everything " ..
-		"about it shows here. Double-click an item on the left: it is searched in the auction house.", "GameFontDisable", "CENTER")
+	panel.hint = K.Label(panel, "", "GameFontDisable", "CENTER")
 	panel.hint:SetPoint("CENTER", panel, "TOPLEFT", AX + AW / 2, -UI.H / 2)
 	panel.hint:SetWidth(AW - 100)
 end
@@ -1249,7 +1269,11 @@ refresh = function(panel)
 	local has = key ~= nil
 	panel.ana:SetShown(has)
 	panel.hint:SetShown(not has)
-	if not has then return end
+	if not has then
+		panel.hint:SetText("Pick an item on the left, type a name in Add an item, or use Find at the top: everything about it " ..
+			"shows here. With the auction house open: " .. clickWords():gsub("^%a", string.lower) .. ".")
+		return
+	end
 
 	lastSummary = nil
 	local s = summaryOf(key)

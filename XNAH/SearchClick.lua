@@ -1,6 +1,8 @@
--- The double-click on a tracked item (Items view) runs the game's OWN auction house search, exactly as if you had
--- pressed its Search button yourself; a click after that search (or a double-click while the game's list already shows
--- the item) opens the item's own page in the game's window, exactly as if you had clicked its row there.
+-- A click on a tracked item (Items view) runs the game's OWN auction house search, exactly as if you had pressed its
+-- Search button yourself; a double-click opens the item's own page in the game's window, exactly as if you had clicked
+-- its row there (setting listClickSearch, on by default, v0.12.4). With the setting off (the v0.12.3 way): the
+-- double-click searches, and a click after that search (or a double-click while the game's list already shows the
+-- item) opens its page.
 -- Why this way: a search started by XNAH's own code (calling the game's search functions, or pressing its button from
 -- XNAH's code) marks the game's auction house code as "touched by an addon", and the game later refuses its own
 -- protected actions (v0.9.0: the bank opened empty). The game has one way for an addon to press one of its buttons
@@ -23,19 +25,26 @@
 --     over it.
 --   * Everything you do on it is passed on to the row below: the hover (tooltip), a click (shows the item), a
 --     right-click (the item menu), pressing and dragging (your own order).
---   * Its "PreClick" (XNAH's code, run by the game just BEFORE the secure part of a click, on its own) tells a
---     double-click from a click: on the second click on the same item within X.DOUBLE_CLICK seconds it
---       - does nothing when the game's window already shows that item's own page;
---       - sets clickbutton = the game's own row of that item when the game's list shows it (exactly one row): the
---         game's own row click opens its page (Blizzard_AuctionHouseItemList.lua OnClick -> SelectBrowseResult);
---       - else puts the item's name into the game's search box and sets clickbutton = the game's Search button; the
---         game's own StartSearch reads the box and searches (and goes back to its list from an item's page).
---     When the answer to that search shows the item in exactly one row, the next click on that item (within
---     ARM_TIME) presses that row: its page opens (a one-time chat line says so).
+--   * Its "PreClick" (XNAH's code, run by the game just BEFORE the secure part of a click, on its own) decides what the
+--     secure part presses, if anything. "Search" = the item's name into the game's search box and clickbutton = the
+--     game's Search button: the game's own StartSearch reads the box and searches (and goes back to its list from an
+--     item's page; it searches in the category picked on the left). "Its page" = clickbutton = the game's own row of
+--     that item, when the game's list shows it in exactly one row: the game's own row click opens its page
+--     (Blizzard_AuctionHouseItemList.lua OnClick -> SelectBrowseResult).
+--     With the setting on:
+--       - a click (left, not the end of a drag) picks the item in XNAH as always, and searches it - unless the game's
+--         window already shows its page, its list already shows the item, or a search of it is on its way;
+--       - the second click of a double-click (the same item within X.DOUBLE_CLICK seconds) opens its page when the
+--         answer is in by then; when it is not, the next click on that item opens its page once the answer shows it
+--         in one row (a one-time chat line says so). Nothing opens by itself: only a click can press the game's row.
+--     With the setting off: on the second click of a double-click it does nothing on that item's own page, opens its
+--     page when the game's list shows it, else searches; when the answer shows it in one row, the next click (within
+--     ARM_TIME) opens its page.
 --     "PostClick" clears type again, so any other click does nothing in the secure part.
 --   * In combat the game allows no changes to secure buttons: then it hides (when combat starts) and is not shown;
 --     the rows work as before (their own double-click: X.ShowOnAuctionHouse). After combat it is placed again.
---   * /xnah dc prints what it is doing (Core.lua); /xnah dc on prints a line for each double-click.
+--   * /xnah dc prints what it is doing (Core.lua); /xnah dc on prints a line for each click and double-click. A plain
+--     click's search says nothing in chat (it would fill the chat).
 -- Only XNAH's own button is changed; the game's frames are only read (plain fields and GetChildren), never written,
 -- and only named in our button's "clickbutton" setting.
 local ADDON, X = ...
@@ -43,7 +52,9 @@ local UI = X.UI
 
 local ARM_TIME = 60    -- seconds: a click after the search opens the item's page within this time
 local EXPECT_TIME = 6  -- seconds: the answer of the search must come within this time to arm that click
+local PENDING_TIME = 3 -- seconds: a click's search counts as on its way (no second search of it) until its answer
 local WATCH_EVERY = 0.1
+local HINT = " once more in XNAH's list to open its page in the auction house."
 
 local catcher    -- the one secure button
 local watcher    -- XNAH's own plain frame: finds the row under the mouse while the auction house is open
@@ -55,10 +66,13 @@ local stuck      -- it could not be hidden (combat had already started): hidden 
 local passing    -- PreClick is passing a click on to the row (then it is not a click that reached the row itself)
 local viaPre     -- PreClick is running the row's own double-click (the old way)
 local armed      -- {key, t}: the next click on this item opens its page in the game's window
-local expect     -- {key, t}: a search of this item went out; armed when its answer shows the item in one row
+local expect     -- {key, t, dbl, answered}: a search of this item went out; dbl = from a double-click (or its second
+                 -- click came before the answer): armed when its answer shows the item in one row. answered = how
+                 -- many rows of it the answer showed (nil: not in yet)
 local hinted     -- the one-time chat line about "click once more" was said (this session)
-local live       -- /xnah dc on: a chat line for each double-click
-local diag       -- the last double-click: {t, key, path, why, outcome, under = what the game said was under the mouse}
+local live       -- /xnah dc on: a chat line for each click and double-click
+local diag       -- the last click or double-click: {t, key, kind, path, why, outcome, under = what the game said was
+                 -- under the mouse}
 local away       -- why it was last kept off a row (something else on top there), until it lies over one again
 
 local function inCombat() return InCombatLockdown and InCombatLockdown() and true or false end
@@ -71,6 +85,8 @@ local function buttonsHeld()
 	return IsMouseButtonDown and (IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton")) and true or false
 end
 local function itemText(key) return key and X.ItemText and X.ItemText(key) or tostring(key) end
+-- the setting: a click searches, a double-click opens the page (UIItem.lua X.ClickSearchOn; on by default)
+local function clickOn() return not X.ClickSearchOn or X.ClickSearchOn() end
 
 local function isTable(v) return type(v) == "table" end
 local function frameName(fr)
@@ -110,9 +126,10 @@ local function within(fr, parent)
 end
 
 -- [[ what happened: /xnah dc ]]
-local function note(path, why, key)
-	diag = {t = GetTime(), key = key, path = path, why = why, under = underText()}
-	if live then X.Print("double-click on " .. itemText(key) .. ": " .. path .. " - " .. tostring(why) .. " (under the mouse: " .. diag.under .. ")") end
+local function note(path, why, key, kind)
+	kind = kind or "double-click"
+	diag = {t = GetTime(), key = key, kind = kind, path = path, why = why, under = underText()}
+	if live then X.Print(kind .. " on " .. itemText(key) .. ": " .. path .. " - " .. tostring(why) .. " (under the mouse: " .. diag.under .. ")") end
 end
 -- (Scan.lua: what the old way did next)
 function X.DcOutcome(text)
@@ -262,8 +279,8 @@ local function openPage(self, row, key)
 	return true
 end
 -- the search: the name into the game's box, then the secure part presses its Search button. false + why: not possible
--- now (the old way runs instead)
-local function searchSecure(self, key)
+-- now (the old way runs instead after a double-click). dbl: the answer arms the next click (a double-click's search)
+local function searchSecure(self, key, dbl)
 	if inCombat() then return false, "in combat" end
 	local box, button = searchBar()
 	if not box then return false, "the game's search bar was not found" end
@@ -274,21 +291,61 @@ local function searchSecure(self, key)
 	if not name then return true, "no name to search (said in chat)" end
 	if not pcall(box.SetText, box, name) then return false, "the name could not go into the game's search box" end
 	press(self, button)
-	armed, expect = nil, {key = key, t = GetTime()}
+	armed, expect = nil, {key = key, t = GetTime(), dbl = dbl and true or false, sent = true}
 	-- XNAH's own search of the item (for Buy cheapest now) waits for the answer of the game's search
 	if X.HoldSearches then X.HoldSearches(3, true) end
-	X.Print("searching the auction house for " .. X.ItemText(key) .. ".")
+	-- (with the setting on, a click searches: no chat line, it would fill the chat - /xnah dc on tells)
+	if not clickOn() then X.Print("searching the auction house for " .. X.ItemText(key) .. ".") end
 	return true, "pressed the game's Search button"
 end
 -- the old way (XNAH's own search, or the name in the box for Enter): the row's own double-click
 local function oldWay(row, key, why)
 	note("old way", why, key)
-	expect = {key = key, t = GetTime()}
+	expect = {key = key, t = GetTime(), dbl = true}
 	viaPre = true
 	run(row:GetScript("OnDoubleClick"), row, "LeftButton")
 	viaPre = false
 end
-local function doubleClick(self, row, key)
+-- the next click on this item opens its page (the game's list shows it in one row); the one-time chat line
+local function arm(key)
+	armed = {key = key, t = GetTime()}
+	if live then X.Print("the answer shows " .. itemText(key) .. ": the next click on it opens its page") end
+	if not hinted then
+		hinted = true
+		X.Print("click " .. X.ItemText(key) .. HINT)
+	end
+end
+-- a search of this item sent through the secure button, its answer not in yet
+local function pendingOf(key)
+	local e = expect
+	return e ~= nil and e.sent and e.key == key and e.answered == nil and GetTime() - e.t <= PENDING_TIME
+end
+-- why a click on this item does not search it now (nil: it searches)
+local function noSearchWhy(key)
+	if not clickOn() then return "the setting is off (a double-click searches)" end
+	if inCombat() then return "in combat" end
+	local f = ahFrame()
+	if not f then return "the auction house is not open" end
+	if onPageOf(f, key) then return "the game's window already shows its page" end
+	if X.AHOnItemList and X.AHOnItemList(f) and resultsOf(f, key) > 0 then return "the game's list already shows it" end
+	if pendingOf(key) then return "a search of it is on its way" end
+	return nil
+end
+-- a click (setting on): after the row's own click picked the item, the game's own search of it. first = that click
+-- (last): .searched = it sent the search, .pending = one was on its way already (a double-click then waits for it)
+local function clickSearch(self, key, first)
+	local why = noSearchWhy(key)
+	if why then
+		first.pending = pendingOf(key)
+		note("no search", why, key, "click")
+		return
+	end
+	local ok, what = searchSecure(self, key, false)
+	first.searched = ok and expect ~= nil and expect.key == key
+	note(ok and "secure button" or "no search", what, key, "click")
+end
+-- the second click of a double-click; first = the first click (last), or nil
+local function doubleClick(self, row, key, first)
 	if inCombat() then oldWay(row, key, "in combat (the game allows no changes to secure buttons)") return end
 	local f = ahFrame()
 	if f and onPageOf(f, key) then
@@ -296,12 +353,23 @@ local function doubleClick(self, row, key)
 		note("secure button", "the game's window already shows its page: nothing to do", key)
 		return
 	end
-	local gameRow = resultRow(key)
+	local gameRow, rowWhy = resultRow(key)
 	if gameRow and openPage(self, gameRow, key) then
 		note("secure button", "the game's list shows it: pressed its row there (its page opens)", key)
 		return
 	end
-	local ok, why = searchSecure(self, key)
+	-- setting on: the first click searched it (or a search of it was on its way then): no second search
+	local e = expect
+	if clickOn() and first and (first.searched or first.pending) and e and e.key == key and GetTime() - e.t <= EXPECT_TIME then
+		if e.answered == nil then
+			e.dbl = true -- (its answer arms the next click)
+			note("secure button", "the answer to the click's search is not in yet: the next click on it opens its page once it is", key)
+		else
+			note("secure button", "the answer is in, but its page cannot open: " .. tostring(rowWhy), key)
+		end
+		return
+	end
+	local ok, why = searchSecure(self, key, true)
 	if ok then note("secure button", why, key) return end
 	oldWay(row, key, why)
 end
@@ -315,8 +383,9 @@ local function preClick(self, button)
 	local now = GetTime()
 	if button == "LeftButton" and not dragged and last and last.row == row and last.key == key and key
 		and now - last.t <= X.DOUBLE_CLICK then
+		local first = last
 		last = nil
-		doubleClick(self, row, key)
+		doubleClick(self, row, key, first)
 		return
 	end
 	passing = true
@@ -328,12 +397,14 @@ local function preClick(self, button)
 		if armed and armed.key == key and now - armed.t <= ARM_TIME and not inCombat() then
 			local gameRow, why = resultRow(key)
 			if gameRow and openPage(self, gameRow, key) then
-				note("secure button", "a click after the search: pressed its row in the game's list (its page opens)", key)
-			else
-				armed = nil
-				if live then X.Print("click on " .. itemText(key) .. ": its page cannot open - " .. tostring(why)) end
+				note("secure button", "a click after the search: pressed its row in the game's list (its page opens)", key, "click")
+				return
 			end
+			armed = nil
+			if live then X.Print("click on " .. itemText(key) .. ": its page cannot open - " .. tostring(why)) end
 		end
+		-- setting on: the click searches it in the game's auction house
+		if clickOn() then clickSearch(self, key, last) end
 	else
 		last = nil
 	end
@@ -462,9 +533,25 @@ function UI.SearchClickRowClick(row, key, button)
 	local now = GetTime()
 	if last and last.on == "button" and last.row == row and last.key == key and now - last.t <= X.DOUBLE_CLICK then
 		last = nil
+		-- setting on: the first click searched it, or the game's list already shows it. The row itself cannot press
+		-- the game's row: the next click (on the secure button) opens its page
+		if clickOn() and not inCombat() and ahFrame() then
+			if pendingOf(key) then
+				expect.dbl = true
+				note("on the row", "the second click landed on the row (the secure button moved or went away after the first): " ..
+					"the next click on it opens its page once the answer is in", key)
+				return true
+			end
+			if resultRow(key) then
+				note("on the row", "the second click landed on the row (the secure button moved or went away after the first): " ..
+					"the next click on it opens its page", key)
+				arm(key)
+				return true
+			end
+		end
 		viaPre = true -- (the reason is said here, not by the row's double-click)
 		note("old way", "the second click landed on the row (the secure button moved or went away after the first)", key)
-		expect = {key = key, t = now}
+		expect = {key = key, t = now, dbl = true}
 		run(row:GetScript("OnDoubleClick"), row, "LeftButton")
 		viaPre = false
 		return true
@@ -502,7 +589,7 @@ function UI.SearchClickAttach(t, o)
 		t.onDoubleClick = function(r, rowFrame)
 			if not viaPre then
 				note("old way", whyRow(rowFrame), r and r.key)
-				expect = r and r.key and {key = r.key, t = GetTime()} or nil
+				expect = r and r.key and {key = r.key, t = GetTime(), dbl = true} or nil
 			end
 			return own(r, rowFrame)
 		end
@@ -525,27 +612,26 @@ local function watch()
 	end)
 end
 
--- the answer to a search of the item: its row in the game's list -> the next click opens its page
+-- the answer to a search of the item: noted (a double-click then knows it is in); after a double-click's search (or a
+-- double-click whose second click came before the answer) its row in the game's list -> the next click opens its page.
+-- A plain click's search arms nothing: a later click on the item just picks it (the list shows it). Nothing is
+-- opened here: only a click can press the game's row.
 X.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", function()
 	local e = expect
-	if not e then return end
+	if not e or e.answered ~= nil then return end
 	X.After(0.15, function() -- (the game's list fills first)
-		if expect ~= e then return end
-		expect = nil
-		if GetTime() - e.t > EXPECT_TIME then return end
+		if expect ~= e or e.answered ~= nil then return end
+		if GetTime() - e.t > EXPECT_TIME then expect = nil return end
 		local f = ahFrame()
-		if not (f and X.AHOnItemList and X.AHOnItemList(f)) then return end
+		if not (f and X.AHOnItemList and X.AHOnItemList(f)) then expect = nil return end
 		local n = resultsOf(f, e.key)
+		e.answered = n
+		if not e.dbl then return end
 		if n ~= 1 then
 			if live then X.Print("the answer shows " .. itemText(e.key) .. " in " .. n .. " rows: a click does not open a page") end
 			return
 		end
-		armed = {key = e.key, t = GetTime()}
-		if live then X.Print("the answer shows " .. itemText(e.key) .. ": the next click on it opens its page") end
-		if not hinted then
-			hinted = true
-			X.Print("click " .. X.ItemText(e.key) .. " once more in XNAH's list to open its page in the auction house.")
-		end
+		arm(e.key)
 	end)
 end)
 
@@ -592,14 +678,29 @@ local function cvar(name)
 end
 function X.SearchClickReport(arg)
 	arg = (arg or ""):lower()
-	if arg == "on" then live = true X.Print("double-click lines on: each double-click on a tracked item says which way it went and why (/xnah dc off)") return end
-	if arg == "off" then live = false X.Print("double-click lines off") return end
+	if arg == "on" then live = true X.Print("click lines on: each click and double-click on a tracked item says which way it went and why (/xnah dc off)") return end
+	if arg == "off" then live = false X.Print("click lines off") return end
 	local lines = {}
 	local function add(fn)
 		local ok, text = pcall(fn)
 		lines[#lines + 1] = ok and tostring(text) or ("(could not read: " .. tostring(text) .. ")")
 	end
 	add(function() return "SearchClick.lua: loaded. Secure button: " .. (catcher and ("made (" .. frameName(catcher) .. ")") or "not made yet (made when the mouse comes onto a tracked item with the auction house open)") end)
+	add(function()
+		return "setting \"Clicking a tracked item searches it in the auction house\": " .. (clickOn()
+			and "on - a click searches it, a double-click opens its page"
+			or "off - a double-click searches it, the next click opens its page")
+	end)
+	-- (what a click on the item under the button would do now)
+	add(function()
+		local key = over and keyOf(over)
+		if not key then return "a click now: (the button lies over no row)" end
+		local head = "a click on " .. itemText(key) .. " now: "
+		if armed and armed.key == key and GetTime() - armed.t <= ARM_TIME then return head .. "opens its page (after the search)" end
+		local why = noSearchWhy(key)
+		if why then return head .. "only shows it in XNAH, no search (" .. why .. ")" end
+		return head .. "shows it in XNAH and searches it (the game's Search button)"
+	end)
 	add(function()
 		if not catcher then return "button shown: no" end
 		local w, h = X.Try(catcher.GetWidth, catcher), X.Try(catcher.GetHeight, catcher)
@@ -680,11 +781,12 @@ function X.SearchClickReport(arg)
 		return "next click opens a page: no"
 	end)
 	add(function()
-		if not diag then return "last double-click: none yet (since the last /reload)" end
-		return string.format("last double-click: %d s ago on %s, way: %s - %s%s; under the mouse then: %s", math.floor(GetTime() - diag.t),
-			itemText(diag.key), diag.path, tostring(diag.why), diag.outcome and ("; then: " .. diag.outcome) or "", tostring(diag.under))
+		if not diag then return "last click or double-click: none yet (since the last /reload)" end
+		return string.format("last click or double-click: %d s ago, a %s on %s, way: %s - %s%s; under the mouse then: %s", math.floor(GetTime() - diag.t),
+			diag.kind or "double-click", itemText(diag.key), diag.path, tostring(diag.why), diag.outcome and ("; then: " .. diag.outcome) or "",
+			tostring(diag.under))
 	end)
-	add(function() return "a line for each double-click: " .. (live and "on (/xnah dc off)" or "off (/xnah dc on)") end)
+	add(function() return "a line for each click and double-click: " .. (live and "on (/xnah dc off)" or "off (/xnah dc on)") end)
 	for _, l in ipairs(lines) do X.Print(l) end
 	return lines
 end

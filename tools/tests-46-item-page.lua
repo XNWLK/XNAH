@@ -14,8 +14,11 @@ local function history(X, key, usual, minNow, name)
 	for d = 20, 1, -1 do X.Record(key, now - d * 86400, usual, usual, 100, 10, name, 1) end
 	X.Record(key, now, minNow, usual, 100, 10, name, 1)
 end
-local function setup()
+-- old = true: the setting "Clicking a tracked item searches it in the auction house" off (the v0.12.3 way: the
+-- double-click searches, the next click opens the page)
+local function setup(old)
 	local X = W.start()
+	if old then X.S().listClickSearch = false end
 	history(X, "2589", 50, 40, "Linen Cloth")
 	history(X, "15210:-19", 50000, 60000, "Raider Shortsword of the Bear")
 	history(X, "4306", 1000, 900, "Silk Cloth")
@@ -63,8 +66,8 @@ local function tipText()
 end
 local HINT = "once more in XNAH's list to open its page in the auction house."
 
-T.scene("46 item page: after the search a click opens the item's page, through the game's own row click", function()
-	local X, panel, f = setup()
+T.scene("46 item page, setting off: after the search a click opens the item's page, through the game's own row click", function()
+	local X, panel, f = setup(true)
 	local c = onRow(X, rowOf(panel, "2589"))
 	if not c then T.ok("a secure button", false) return end
 	dbl(c)
@@ -233,23 +236,40 @@ T.scene("46 secure search: the button is found again without a new hover; a firs
 	click(c)
 	T.check("then a click on the button: the game's own search", (W.browseQueries[1] or {}).byGame, true)
 	T.check("searched for its name", (W.browseQueries[1] or {}).searchString, "Linen Cloth")
-	-- the first click on the button, the second on the row (the button went away between): the old way, once
+	-- the first click on the button (it searched), the second on the row (the button went away between): no second
+	-- search; the next click on the button opens its page once the answer is in
 	W.advance(1.5)
 	c = onRow(X, rowOf(panel, "4306"))
 	click(c)
+	T.check("first click on the button: the game's own search", (W.browseQueries[2] or {}).searchString, "Silk Cloth")
 	W.unhover(c)
 	local n = #W.browseQueries
 	rowOf(panel, "4306"):Click("LeftButton")
 	W.advance(0.5)
-	T.check("second click on the row: one search (XNAH's own, the old way)", #W.browseQueries, n + 1)
-	T.check("second click on the row: XNAH's own", (W.browseQueries[n + 1] or {}).byGame, false)
+	T.check("second click on the row: no second search", #W.browseQueries, n)
 	local lines = X.SearchClickReport()
 	T.ok("/xnah dc says why", has(table.concat(lines, "\n"), "the second click landed on the row"), table.concat(lines, "\n"))
+	W.advance(1)
+	c = onRow(X, rowOf(panel, "4306"))
+	click(c)
+	T.check("then a click on the button: its page", W.ahRowClicks, 1)
+	-- setting off: the old way, once
+	X.S().listClickSearch = false
+	f:SetDisplayMode(W.env.AuctionHouseFrameDisplayMode.Buy)
+	W.advance(1.5)
+	c = onRow(X, rowOf(panel, "2589"))
+	click(c)
+	W.unhover(c)
+	n = #W.browseQueries
+	rowOf(panel, "2589"):Click("LeftButton")
+	W.advance(0.5)
+	T.check("setting off, second click on the row: one search (XNAH's own, the old way)", #W.browseQueries, n + 1)
+	T.check("setting off, second click on the row: XNAH's own", (W.browseQueries[n + 1] or {}).byGame, false)
 	T.check("nothing refused by the game", table.concat(W.blocked, ", "), "")
 	T.check("no errors", #W.errors, 0)
 end)
 
-T.scene("46 /xnah dc: one fact per line, the last double-click's way and why, a line per double-click when on", function()
+T.scene("46 /xnah dc: one fact per line, the setting, what a click does now, the last click's way and why, a line per click when on", function()
 	local X, panel, f = setup()
 	local n = #W.chat
 	slash("dc")
@@ -258,12 +278,34 @@ T.scene("46 /xnah dc: one fact per line, the last double-click's way and why, a 
 		"strata / level", "in combat: no", "XNAH thinks yes, the game's window shown yes",
 		"the game's window shows: Buy (its list); recognised as its list: yes", "(BrowseResultsFrame) shown: yes",
 		"search bar shown: yes, Search button shown: yes", "ActionButtonUseKeyDown", "the button's type: nil",
-		"next click opens a page: no", "last double-click: none yet", "a line for each double-click: off"}) do
+		"next click opens a page: no", "last click or double-click: none yet", "a line for each click and double-click: off",
+		"setting \"Clicking a tracked item searches it in the auction house\": on - a click searches it, a double-click opens its page",
+		"a click now: (the button lies over no row)"}) do
 		T.ok("dc: " .. part, has(text, part), text)
 	end
-	-- after a double-click through the secure button
+	-- what a click does now, then a click and a double-click through the secure button
 	W.env.GetMouseFoci = function() return {X.UI.SearchClickButton()} end
 	local c = onRow(X, rowOf(panel, "2589"))
+	n = #W.chat
+	slash("dc")
+	T.ok("dc: a click now searches", has(chatSince(n), "a click on Linen Cloth now: shows it in XNAH and searches it (the game's Search button)"), chatSince(n))
+	click(c)
+	n = #W.chat
+	slash("dc")
+	text = chatSince(n)
+	T.ok("dc: the last click's way", has(text, "a click on Linen Cloth, way: secure button - pressed the game's Search button"), text)
+	T.ok("dc: a click now does not search again", has(text, "only shows it in XNAH, no search (a search of it is on its way)"), text)
+	W.advance(1.5)
+	n = #W.chat
+	slash("dc")
+	T.ok("dc: the list shows it now", has(chatSince(n), "no search (the game's list already shows it)"), chatSince(n))
+	X.S().listClickSearch = false
+	n = #W.chat
+	slash("dc")
+	T.ok("dc: the setting off", has(chatSince(n), "searches it in the auction house\": off - a double-click searches it, the next click opens its page"), chatSince(n))
+	X.S().listClickSearch = true
+	gameList(f, {})
+	W.advance(1)
 	dbl(c)
 	W.advance(1.2)
 	n = #W.chat
@@ -271,7 +313,8 @@ T.scene("46 /xnah dc: one fact per line, the last double-click's way and why, a 
 	text = chatSince(n)
 	for _, part in ipairs({"made (XNAHSearchClick)", "button shown: yes", "lies over: row 1 (Linen Cloth)",
 		"under the mouse: XNAHSearchClick", "mouse on the button: yes", "useOnKeyDown: false",
-		"way: secure button - pressed the game's Search button", "next click opens the page of: Linen Cloth"}) do
+		"a double-click on Linen Cloth, way: secure button - the answer to the click's search is not in yet",
+		"next click opens the page of: Linen Cloth", "a click on Linen Cloth now: opens its page (after the search)"}) do
 		T.ok("dc after: " .. part, has(text, part), text)
 	end
 	-- the row's own double-click on an item's page (the old way): the reason and what happened
@@ -290,13 +333,14 @@ T.scene("46 /xnah dc: one fact per line, the last double-click's way and why, a 
 	T.ok("dc: the page shown", has(text, "the page shown is of: Raider Shortsword of the Bear"), text)
 	-- on: a line for each double-click; off: none
 	slash("dc on")
-	T.check("dc on: said", #W.said("double-click lines on"), 1)
+	T.check("dc on: said", #W.said("click lines on"), 1)
 	f:SetDisplayMode(W.env.AuctionHouseFrameDisplayMode.Buy)
 	W.advance(1)
 	c = onRow(X, rowOf(panel, "4306"))
 	n = #W.chat
 	dbl(c)
-	T.ok("dc on: the line of that double-click", has(chatSince(n), "double-click on Silk Cloth: secure button - pressed the game's Search button"), chatSince(n))
+	T.ok("dc on: the line of the first click", has(chatSince(n), "click on Silk Cloth: secure button - pressed the game's Search button"), chatSince(n))
+	T.ok("dc on: the line of the double-click", has(chatSince(n), "double-click on Silk Cloth: secure button - the answer to the click's search is not in yet"), chatSince(n))
 	W.advance(1.2)
 	T.ok("dc on: the answer's line", has(chatSince(n), "the next click on it opens its page"), chatSince(n))
 	slash("dc off")
@@ -304,7 +348,7 @@ T.scene("46 /xnah dc: one fact per line, the last double-click's way and why, a 
 	c = onRow(X, rowOf(panel, "2589"))
 	n = #W.chat
 	dbl(c)
-	T.check("dc off: no such line", has(chatSince(n), "double-click on"), false)
+	T.check("dc off: no such line", has(chatSince(n), "click on"), false)
 	-- never an error: the game's window not loaded, no GetMouseFoci, the auction house closed
 	local saved = W.env.AuctionHouseFrame
 	W.env.GetMouseFoci = nil
@@ -321,7 +365,7 @@ T.scene("46 /xnah dc: one fact per line, the last double-click's way and why, a 
 	T.ok("closed: says so", has(chatSince(n), "XNAH thinks no"), chatSince(n))
 	n = #W.chat
 	slash("help")
-	T.ok("help lists /xnah dc", has(chatSince(n), "/xnah dc - check the double-click"), chatSince(n))
+	T.ok("help lists /xnah dc", has(chatSince(n), "/xnah dc - check the click search on a tracked item"), chatSince(n))
 	T.check("nothing refused by the game", table.concat(W.blocked, ", "), "")
 	T.check("no errors", #W.errors, 0)
 end)

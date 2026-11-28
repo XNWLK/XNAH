@@ -576,8 +576,13 @@ function K.Table(parent, w, h, columns, onClick, onDoubleClick, doubleClickTip)
 		if row.key then
 			rowFrame:SetScript("OnEnter", function(self)
 				UI.ItemTooltip(self, row.key)
-				if tbl.doubleClickTip and X.KeyID(row.key) then -- (the item tooltip was shown)
-					GameTooltip:AddLine(tbl.doubleClickTip, 0.6, 0.6, 0.6, true)
+				local dct = tbl.doubleClickTip -- (text, or a function that gives it: it may follow a setting)
+				if type(dct) == "function" then
+					local ok, t = pcall(dct)
+					dct = ok and t or nil
+				end
+				if dct and X.KeyID(row.key) then -- (the item tooltip was shown)
+					GameTooltip:AddLine(dct, 0.6, 0.6, 0.6, true)
 					GameTooltip:Show()
 				end
 				if tbl.onRowEnter then tbl.onRowEnter(self) end -- (the tracked list: SearchClick.lua)
