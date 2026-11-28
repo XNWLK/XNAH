@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.12.3
+
+A fix for the double-click on a tracked item, which still went the old way in v0.12.2.
+
+- Fixed: the double-click on a tracked item went the old way because XNAH's window always comes to the front of its
+  screen layer, so the invisible search button lay under the row instead of over it. The button now sits one layer
+  higher, so the double-click should press the auction house's own Search, and the next click should open the item's
+  own page there.
+- The button steps aside for XNAH's own menus and dialogs and for the game's pop-up boxes, so those keep their clicks.
+  The mouse wheel over the list still scrolls it.
+- /xnah dc now also tells what the game had under the mouse at each double-click, and /xnah dc on adds it to each
+  double-click's line.
+
 ## v0.12.2
 
 The double-click on a tracked item is still being worked on; this version adds a check that shows what happens.
