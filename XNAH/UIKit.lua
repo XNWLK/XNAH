@@ -254,6 +254,7 @@ function K.CloseMenu()
 	if menu then menu:Hide() end
 	if catcher then catcher:Hide() end
 end
+function K.MenuShown() return menu ~= nil and menu:IsShown() and true or false end
 function K.Menu(anchor, items)
 	if not menu then
 		catcher = CreateFrame("Button", nil, UIParent)

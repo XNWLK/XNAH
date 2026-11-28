@@ -56,6 +56,11 @@ local function gameList(f, results)
 	W.ahRows("browse", results)
 	f.BrowseResultsFrame.browseResults = results
 end
+local function tipText()
+	local out = {}
+	for _, l in ipairs(W.env.GameTooltip.lines or {}) do out[#out + 1] = W.plain(table.concat(l, " ")) end
+	return table.concat(out, "\n")
+end
 local HINT = "once more in XNAH's list to open its page in the auction house."
 
 T.scene("46 item page: after the search a click opens the item's page, through the game's own row click", function()
@@ -317,6 +322,118 @@ T.scene("46 /xnah dc: one fact per line, the last double-click's way and why, a 
 	n = #W.chat
 	slash("help")
 	T.ok("help lists /xnah dc", has(chatSince(n), "/xnah dc - check the double-click"), chatSince(n))
+	T.check("nothing refused by the game", table.concat(W.blocked, ", "), "")
+	T.check("no errors", #W.errors, 0)
+end)
+
+-- the game's hit test (tools/world-mouse.lua W.pointAt): the highest layer first, then a toplevel window, then the
+-- level; fully see-through frames are skipped. In the game (v0.12.2) the button lay on XNAH's window's layer (HIGH) at
+-- a higher level (25 against the row's 5) and the row still got the clicks: XNAH's window is a toplevel window.
+T.scene("46 secure search: the game's hit test puts the button above XNAH's toplevel window", function()
+	local X, panel, f = setup()
+	local tbl = panel.tbl
+	local row = rowOf(panel, "2589")
+	local win = X.UI.Frame()
+	T.ok("XNAH's window is a toplevel window (as in the game)", win:IsToplevel() and win:GetFrameStrata() == "HIGH")
+	T.check("its row: on the window's layer, level 5 (as /xnah dc said in the game)", row:GetFrameStrata() .. " " .. row:GetFrameLevel(), "HIGH 5")
+	-- the stand-in's hit test itself: a button on the same layer at a higher level loses to the toplevel window's row
+	local probe = W.newFrame("Button", nil, W.env.UIParent)
+	probe:SetFrameStrata("HIGH")
+	probe:SetFrameLevel(25)
+	T.ok("hit test: same layer, higher level, not toplevel: the row wins (the v0.12.2 failure)", W.hitTop({row, probe}) == row)
+	probe:SetFrameStrata("DIALOG")
+	T.ok("hit test: a higher layer wins", W.hitTop({row, probe}) == probe)
+	probe:SetAlpha(0)
+	T.ok("hit test: a fully see-through frame is skipped", W.hitTop({row, probe}) == row)
+	probe:SetAlpha(1)
+	probe:EnableMouse(false)
+	T.ok("hit test: a frame that takes no mouse is skipped", W.hitTop({row, probe}) == row)
+	probe:Hide()
+	-- the mouse onto the row: the row's hover lays the secure button over it; the game then finds the button on top
+	T.check("the mouse on the row: the row on top", W.pointAt({row}), row)
+	local c = X.UI.SearchClickButton()
+	T.ok("the secure button lies over it", c ~= nil and c:IsShown())
+	if not (c and c:IsShown()) then return end
+	T.check("its layer: DIALOG, one above XNAH's window", c:GetFrameStrata(), "DIALOG")
+	T.check("not see-through by alpha (nothing shows: it has no textures)", c:GetAlpha(), 1)
+	T.check("the game's hit test: the secure button on top", W.pointAt({row, c}), c)
+	T.ok("the row still looks hovered and shows its tooltip", has(tipText(), "Linen Cloth"), tipText())
+	-- a double-click where the game puts it: the game's own search, not the old way
+	slash("dc on")
+	local n = #W.chat
+	dbl(W.mouseFocus)
+	T.check("double-click: through the secure button (the game's own search)", (W.browseQueries[1] or {}).byGame, true)
+	T.ok("dc on: the way and what was under the mouse at that click", has(chatSince(n), "secure button - pressed the game's Search button (under the mouse: XNAHSearchClick)"), chatSince(n))
+	T.check("dc on: not the old way", has(chatSince(n), "old way"), false)
+	W.advance(1.5)
+	n = #W.chat
+	slash("dc")
+	local text = chatSince(n)
+	for _, part in ipairs({"under the mouse: XNAHSearchClick", "button DIALOG / 1", "XNAH's window HIGH / 1 (comes to the front when clicked: yes)",
+		"the row HIGH / 5", "open over the list: nothing", "under the mouse then: XNAHSearchClick"}) do
+		T.ok("dc: " .. part, has(text, part), text)
+	end
+	-- the mouse wheel on the button scrolls the list below
+	local wheel = tbl.scripts.OnMouseWheel
+	local got
+	tbl.scripts.OnMouseWheel = function(self, delta) got = delta return wheel(self, delta) end
+	T.ok("the button takes the mouse wheel", c:IsMouseWheelEnabled())
+	c.scripts.OnMouseWheel(c, -1)
+	T.check("the wheel: passed to the list", got, -1)
+	tbl.scripts.OnMouseWheel = wheel
+	-- one of the game's pop-up boxes comes up over the row: it gets the mouse, the button goes away
+	local popup = W.newFrame("Frame", "StaticPopup1", W.env.UIParent)
+	popup:SetFrameStrata("DIALOG")
+	popup:SetToplevel(true)
+	popup:EnableMouse(true)
+	T.check("a pop-up box over the row: on top", W.pointAt({row, c, popup}), popup)
+	W.advance(0.2)
+	T.ok("a pop-up box over the row: the button went away", not c:IsShown())
+	W.rehit()
+	W.advance(0.3)
+	T.ok("while the box is there: not laid over the row again", not c:IsShown())
+	popup:Hide()
+	W.rehit()
+	W.advance(0.3)
+	T.ok("the box closed: over the row again", c:IsShown())
+	T.check("the box closed: the button on top again", W.pointAt({row, c}), c)
+	-- any other frame above it (a game menu on a higher layer): the game says it is on top, the button goes away
+	local dd = W.newFrame("Button", "DropDownList1", W.env.UIParent)
+	dd:SetFrameStrata("FULLSCREEN_DIALOG")
+	T.check("a game menu over the row: on top", W.pointAt({row, c, dd}), dd)
+	W.advance(0.2)
+	T.ok("a game menu over the row: the button went away", not c:IsShown())
+	dd:Hide()
+	W.rehit()
+	W.advance(0.3)
+	T.ok("the menu closed: back", c:IsShown())
+	W.pointAt({row, c})
+	-- XNAH's own menu (right-click through the button) and dialogs: they keep their clicks
+	click(c, "RightButton")
+	T.ok("right-click: XNAH's item menu", X.K.MenuShown())
+	W.advance(0.2)
+	T.ok("XNAH's menu open: the button went away", not c:IsShown())
+	X.K.CloseMenu()
+	W.rehit()
+	W.advance(0.3)
+	T.ok("the menu closed: back", c:IsShown())
+	W.pointAt({row, c})
+	X.K.Ask("A note", "some text", false, function() end)
+	W.advance(0.2)
+	T.ok("XNAH's dialog open: the button went away", not c:IsShown())
+	W.env.XNAHDialog:Hide()
+	W.rehit()
+	W.advance(0.3)
+	T.ok("the dialog closed: back", c:IsShown())
+	-- combat: nothing of the button changes but its hiding (before the lockdown); its layer was set when it was made
+	W.enterCombat()
+	T.ok("combat: hidden", not c:IsShown())
+	W.advance(0.5)
+	T.check("combat: still on its layer", c:GetFrameStrata(), "DIALOG")
+	W.leaveCombat()
+	W.rehit()
+	W.advance(0.3)
+	T.ok("after combat: back over the row", c:IsShown())
 	T.check("nothing refused by the game", table.concat(W.blocked, ", "), "")
 	T.check("no errors", #W.errors, 0)
 end)

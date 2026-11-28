@@ -13,6 +13,14 @@
 --     window, so XNAH's window never becomes "protected" itself. It is laid over a row when the mouse comes onto it,
 --     after each redraw of the list, and by a small watcher (10 times a second, only while the auction house is open)
 --     that finds the row under the mouse when no hover told us (the mouse already on a row, the button gone away).
+--   * It lies on the DIALOG layer of the screen (set once when it is made), one layer above XNAH's window (HIGH).
+--     v0.12.2 put it on the window's own layer, at a higher level, and the game still gave the clicks to the row:
+--     XNAH's window is a "toplevel" window (it comes to the front when clicked), and the game puts such a window, with
+--     everything in it, above the other frames of its layer whatever their level. A higher layer always wins.
+--   * So it does not take clicks meant for something above XNAH's window, it is only laid over a row when the game
+--     says that row is the top frame under the mouse, and it goes away when anything else becomes the top frame there
+--     (a menu, a dialog, a game window), or when XNAH's own menu or dialogs or one of the game's pop-up boxes is open
+--     over it.
 --   * Everything you do on it is passed on to the row below: the hover (tooltip), a click (shows the item), a
 --     right-click (the item menu), pressing and dragging (your own order).
 --   * Its "PreClick" (XNAH's code, run by the game just BEFORE the secure part of a click, on its own) tells a
@@ -50,7 +58,8 @@ local armed      -- {key, t}: the next click on this item opens its page in the 
 local expect     -- {key, t}: a search of this item went out; armed when its answer shows the item in one row
 local hinted     -- the one-time chat line about "click once more" was said (this session)
 local live       -- /xnah dc on: a chat line for each double-click
-local diag       -- the last double-click: {t, key, path, why, outcome}
+local diag       -- the last double-click: {t, key, path, why, outcome, under = what the game said was under the mouse}
+local away       -- why it was last kept off a row (something else on top there), until it lies over one again
 
 local function inCombat() return InCombatLockdown and InCombatLockdown() and true or false end
 local function run(fn, ...)
@@ -63,10 +72,47 @@ local function buttonsHeld()
 end
 local function itemText(key) return key and X.ItemText and X.ItemText(key) or tostring(key) end
 
+local function isTable(v) return type(v) == "table" end
+local function frameName(fr)
+	if not isTable(fr) then return tostring(fr) end
+	local n = X.Try(fr.GetDebugName, fr) or X.Try(fr.GetName, fr)
+	return n and tostring(n) or "a frame without a name"
+end
+-- [[ what the game says is under the mouse ]] GetMouseFoci: the frames under the mouse, the top one first (the one
+-- that gets a click). nil when the game cannot tell.
+local function foci()
+	if type(GetMouseFoci) ~= "function" then return nil end
+	local list = X.Try(GetMouseFoci)
+	if isTable(list) and not list.GetObjectType then return list end
+	if isTable(list) then return {list} end
+	return nil
+end
+local function topFocus()
+	local list = foci()
+	return list and list[1] or nil
+end
+local function underText()
+	local list = foci()
+	if not list then return "(the game cannot tell)" end
+	local names = {}
+	for _, fr in ipairs(list) do names[#names + 1] = frameName(fr) end
+	return #names > 0 and table.concat(names, ", ") or "nothing"
+end
+-- fr is that frame or inside it
+local function within(fr, parent)
+	local n = 0
+	while isTable(fr) and n < 40 do
+		if fr == parent then return true end
+		fr = X.Try(fr.GetParent, fr)
+		n = n + 1
+	end
+	return false
+end
+
 -- [[ what happened: /xnah dc ]]
 local function note(path, why, key)
-	diag = {t = GetTime(), key = key, path = path, why = why}
-	if live then X.Print("double-click on " .. itemText(key) .. ": " .. path .. " - " .. tostring(why)) end
+	diag = {t = GetTime(), key = key, path = path, why = why, under = underText()}
+	if live then X.Print("double-click on " .. itemText(key) .. ": " .. path .. " - " .. tostring(why) .. " (under the mouse: " .. diag.under .. ")") end
 end
 -- (Scan.lua: what the old way did next)
 function X.DcOutcome(text)
@@ -91,9 +137,34 @@ local function searchBar()
 	if type(box) ~= "table" or type(button) ~= "table" then return nil end
 	return box, button
 end
-local function isTable(v) return type(v) == "table" end
 local function shown(fr) return isTable(fr) and fr.IsShown and X.Try(fr.IsShown, fr) and true or false end
 local function visible(fr) return isTable(fr) and fr.IsVisible and X.Try(fr.IsVisible, fr) and true or false end
+-- [[ something open over the row ]] the secure button lies one layer above XNAH's window (DIALOG): XNAH's own menu and
+-- dialogs and the game's pop-up boxes must keep their clicks. XNAH's menu and small dialogs: while open at all; the
+-- Your data window and the game's boxes: while the mouse is on them. Only read (IsShown / IsMouseOver).
+local OWN_OPEN = {"XNAHDialog", "XNAHDialog2", "XNAHConfirm"}
+local OVER_IT = {"XNAHDataFrame", "StaticPopup1", "StaticPopup2", "StaticPopup3", "StaticPopup4", "GameMenuFrame"}
+local function covered()
+	local K = X.K
+	if K and K.MenuShown and K.MenuShown() then return "XNAH's menu is open" end
+	for _, name in ipairs(OWN_OPEN) do
+		if visible(_G[name]) then return name .. " is open" end
+	end
+	for _, name in ipairs(OVER_IT) do
+		local fr = _G[name]
+		if visible(fr) and X.Try(fr.IsMouseOver, fr) then return "the mouse is on " .. name end
+	end
+	return nil
+end
+-- why the secure button must not lie over this row now (nil: it may). The game's top frame under the mouse must be
+-- the row itself (or the secure button already over it); anything else there is above XNAH's window.
+local function blockedAt(row)
+	local why = covered()
+	if why then return why end
+	local top = topFocus()
+	if top and top ~= catcher and not within(top, row) then return "the top frame under the mouse is " .. frameName(top) end
+	return nil
+end
 -- the game's row data (a browse result: {itemKey = {itemID, itemSuffix ...}}) is of this item
 local function isItem(itemKey, key)
 	if not isTable(itemKey) or not X.KeyOfItemKey then return false end
@@ -281,7 +352,20 @@ local function make()
 	local ok, b = pcall(CreateFrame, "Button", "XNAHSearchClick", UIParent, "SecureActionButtonTemplate")
 	if not ok or not b then return nil end
 	b:Hide()
+	-- one layer above XNAH's window, set once here (out of combat): the game gives a click to the frame on the highest
+	-- layer first, and XNAH's window, a "toplevel" window, sorts above every other frame of its own layer (HIGH)
+	b:SetFrameStrata("DIALOG")
+	b:SetFrameLevel(1) -- (the lowest of its layer: the game's own boxes on that layer lie above it)
+	b:SetAlpha(1) -- (no textures, so nothing shows; never alpha 0: the game may skip fully see-through frames)
 	b:EnableMouse(true)
+	-- the mouse wheel on it scrolls the list below (the hover then shows the item now in that row)
+	b:EnableMouseWheel(true)
+	b:SetScript("OnMouseWheel", function(_, delta)
+		if not tbl then return end
+		run(tbl:GetScript("OnMouseWheel"), tbl, delta)
+		local r = over
+		if r and r:IsVisible() and keyOf(r) then run(r:GetScript("OnEnter"), r) end
+	end)
 	-- a click acts when the mouse button is let go, once: only "up" clicks reach it, and useOnKeyDown = false makes the
 	-- secure part act on "up" whatever the game's setting "cast on key down" (ActionButtonUseKeyDown) is
 	b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -321,6 +405,17 @@ function UI.SearchClickPlace(row)
 	if not row:IsVisible() or not searchBar() then hide() return end
 	if row ~= over and buttonsHeld() then return end -- (not while a button is held: a drag goes on)
 	if not keyOf(row) then hide() return end
+	-- something else on top under the mouse, or a menu / dialog open over it: away (not during a drag: the button
+	-- that was pressed gets the letting go, and passes it to the row)
+	if not buttonsHeld() then
+		local why = blockedAt(row)
+		if why then
+			away = why
+			if catcher and catcher:IsShown() then run(row:GetScript("OnLeave"), row) end
+			hide()
+			return
+		end
+	end
 	if not make() then return end
 	local l, b, w, h = row:GetLeft(), row:GetBottom(), row:GetWidth(), row:GetHeight()
 	local screen = UIParent:GetEffectiveScale()
@@ -337,10 +432,7 @@ function UI.SearchClickPlace(row)
 		catcher:SetSize(w * s, h * s)
 		placed = where
 	end
-	local strata = row:GetFrameStrata()
-	if strata and catcher:GetFrameStrata() ~= strata then catcher:SetFrameStrata(strata) end
-	local level = (row:GetFrameLevel() or 1) + 20
-	if catcher:GetFrameLevel() ~= level then catcher:SetFrameLevel(level) end
+	away = nil
 	X.Try(row.LockHighlight, row) -- (the row looks hovered: the mouse is on the button above it)
 	if not catcher:IsShown() then catcher:Show() end
 end
@@ -363,6 +455,9 @@ end
 -- old way ran). Also lays the secure button over that row, so a second click goes to it.
 function UI.SearchClickRowClick(row, key, button)
 	if passing or not tbl then return false end
+	if live and catcher and catcher:IsShown() and over == row then
+		X.Print("click on " .. itemText(key) .. " reached the row itself, not the secure button over it (under the mouse: " .. underText() .. ")")
+	end
 	if button ~= "LeftButton" or not key then last = nil return false end
 	local now = GetTime()
 	if last and last.on == "button" and last.row == row and last.key == key and now - last.t <= X.DOUBLE_CLICK then
@@ -384,7 +479,9 @@ local function whyRow(row)
 	if inCombat() then return "in combat (the secure button stays hidden then)" end
 	if not ahFrame() then return "the auction house is not open" end
 	if not catcher then return "the secure button was not made yet (it is made when the mouse comes onto a tracked item with the auction house open)" end
-	if not catcher:IsShown() then return "the secure button was hidden at that moment" end
+	if not catcher:IsShown() then
+		return "the secure button was hidden at that moment" .. (away and (" (" .. away .. ")") or "")
+	end
 	if over ~= row then return "the secure button lay over another row" end
 	return string.format("the secure button lay over this row, but the row got the clicks (button %s level %s, row %s level %s)",
 		tostring(X.Try(catcher.GetFrameStrata, catcher)), tostring(X.Try(catcher.GetFrameLevel, catcher)),
@@ -476,11 +573,6 @@ end)
 
 -- [[ /xnah dc ]] one fact per line; only reads (the game's values and XNAH's own)
 local function yes(v) return v and "yes" or "no" end
-local function frameName(fr)
-	if not isTable(fr) then return tostring(fr) end
-	local n = X.Try(fr.GetDebugName, fr) or X.Try(fr.GetName, fr)
-	return n and tostring(n) or "a frame without a name"
-end
 local function describeClick(v)
 	if v == nil then return "none" end
 	local f = AuctionHouseFrame
@@ -525,23 +617,19 @@ function X.SearchClickReport(arg)
 			itemText(keyOf(over)), l and string.format("%.0f", l * s) or "?", b and string.format("%.0f", b * s) or "?")
 	end)
 	add(function() return "mouse on the button: " .. yes(catcher and X.Try(catcher.IsMouseOver, catcher)) .. ", mouse on its row: " .. yes(over and X.Try(over.IsMouseOver, over)) .. ", mouse enabled: " .. yes(catcher and X.Try(catcher.IsMouseEnabled, catcher)) end)
-	add(function()
-		if type(GetMouseFoci) ~= "function" then return "under the mouse: (the game cannot tell)" end
-		local names = {}
-		local foci = X.Try(GetMouseFoci) -- (a list of the frames under the mouse, the top one first)
-		if isTable(foci) and not foci.GetObjectType then
-			for _, fr in ipairs(foci) do names[#names + 1] = frameName(fr) end
-		elseif isTable(foci) then
-			names[1] = frameName(foci)
-		end
-		return "under the mouse: " .. (#names > 0 and table.concat(names, ", ") or "nothing")
-	end)
+	-- (the list of the frames under the mouse, the top one first: the one that gets a click)
+	add(function() return "under the mouse: " .. underText() end)
 	add(function()
 		local fr = UI.Frame and UI.Frame()
-		return string.format("strata / level: button %s / %s, XNAH's window %s / %s, the row %s / %s",
+		local top = fr and fr.IsToplevel and X.Try(fr.IsToplevel, fr)
+		return string.format("strata / level: button %s / %s, XNAH's window %s / %s (comes to the front when clicked: %s), the row %s / %s",
 			tostring(catcher and X.Try(catcher.GetFrameStrata, catcher) or "-"), tostring(catcher and X.Try(catcher.GetFrameLevel, catcher) or "-"),
-			tostring(fr and X.Try(fr.GetFrameStrata, fr) or "-"), tostring(fr and X.Try(fr.GetFrameLevel, fr) or "-"),
+			tostring(fr and X.Try(fr.GetFrameStrata, fr) or "-"), tostring(fr and X.Try(fr.GetFrameLevel, fr) or "-"), yes(top),
 			tostring(over and X.Try(over.GetFrameStrata, over) or "-"), tostring(over and X.Try(over.GetFrameLevel, over) or "-"))
+	end)
+	add(function()
+		local why = covered()
+		return "open over the list: " .. (why or "nothing") .. "; last kept off a row because: " .. (away or "-")
 	end)
 	add(function() return "in combat: " .. yes(inCombat()) end)
 	add(function()
@@ -593,8 +681,8 @@ function X.SearchClickReport(arg)
 	end)
 	add(function()
 		if not diag then return "last double-click: none yet (since the last /reload)" end
-		return string.format("last double-click: %d s ago on %s, way: %s - %s%s", math.floor(GetTime() - diag.t), itemText(diag.key), diag.path,
-			tostring(diag.why), diag.outcome and ("; then: " .. diag.outcome) or "")
+		return string.format("last double-click: %d s ago on %s, way: %s - %s%s; under the mouse then: %s", math.floor(GetTime() - diag.t),
+			itemText(diag.key), diag.path, tostring(diag.why), diag.outcome and ("; then: " .. diag.outcome) or "", tostring(diag.under))
 	end)
 	add(function() return "a line for each double-click: " .. (live and "on (/xnah dc off)" or "off (/xnah dc on)") end)
 	for _, l in ipairs(lines) do X.Print(l) end

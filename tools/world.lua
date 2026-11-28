@@ -428,9 +428,25 @@ function Frame:ClearFocus() if W.focus == self then W.focus = nil end local s = 
 function Frame:HasFocus() return W.focus == self end
 function Frame:GetObjectType() return self.kind end
 function Frame:IsObjectType(t) return self.kind == t or t == "Frame" and not self.region end
-function Frame:GetFrameLevel() return self.level or 1 end
+-- (as the game: a frame without a level of its own lies one level above its parent; the layer (strata) comes from
+-- the parent too)
+function Frame:GetFrameLevel()
+	if self.level then return self.level end
+	local p = self.parent
+	if type(p) == "table" and p.GetFrameLevel then return p:GetFrameLevel() + 1 end
+	return 0
+end
 function Frame:SetFrameLevel(l) self.level = l end
-function Frame:GetFrameStrata() return self.strata or "MEDIUM" end
+function Frame:GetFrameStrata()
+	if self.strata then return self.strata end
+	local p = self.parent
+	if type(p) == "table" and p.GetFrameStrata then return p:GetFrameStrata() end
+	return "MEDIUM"
+end
+function Frame:SetToplevel(on) self.toplevel = on and true or false end
+function Frame:IsToplevel() return self.toplevel == true end
+function Frame:EnableMouseWheel(on) self.wheel = on ~= false end
+function Frame:IsMouseWheelEnabled() return self.wheel == true end
 function Frame:SetFrameStrata(s) self.strata = s end
 function Frame:SetAttribute(k, v) self.attr = self.attr or {} self.attr[k] = v end
 function Frame:GetAttribute(k) return self.attr and self.attr[k] end
