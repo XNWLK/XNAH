@@ -1,6 +1,6 @@
 -- A click on a tracked item (Items view) runs the game's OWN auction house search, exactly as if you had pressed its
 -- Search button yourself; a double-click opens the item's own page in the game's window, exactly as if you had clicked
--- its row there (setting listClickSearch, on by default, v0.12.4). With the setting off (the v0.12.3 way): the
+-- its row there (setting listClickSearch, on by default, v0.13.0). With the setting off (the v0.12.3 way): the
 -- double-click searches, and a click after that search (or a double-click while the game's list already shows the
 -- item) opens its page.
 -- Why this way: a search started by XNAH's own code (calling the game's search functions, or pressing its button from
