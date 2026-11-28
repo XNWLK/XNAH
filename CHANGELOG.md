@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.13.0
+
+A click on a tracked item now searches it in the auction house, and a double-click opens its page there.
+
+- While the auction house is open, a click on an item in XNAH's tracked list shows it in XNAH as before and also
+  searches it in the auction house right away, with no chat line. On another item's page in the auction house, the
+  click takes it back to its list with the new search.
+- A double-click opens the item's own page in the auction house, with all its auctions and the Back button. When the
+  auction house is slow to answer, nothing opens by itself: click the item once more after the answer is in (a chat
+  line says so the first time).
+- When the auction house already shows the item, in its list or on the item's page, a click only picks it in XNAH and
+  does not search it again. The same while the search from your last click is still waiting for its answer.
+- New setting "Clicking a tracked item searches it in the auction house", on at first. Off brings back the old way: a
+  double-click searches the item, and the next click opens its page.
+- The tracked list's column titles stay on one line: "7 days" no longer breaks onto two lines. Its column is a little
+  wider, the Item column a little narrower.
+- Settings: a few tick boxes moved a little to make room for the new one.
+- /xnah dc also shows the new setting and what a click would do now; /xnah dc on prints a line for each click and
+  double-click.
+
 ## v0.12.3
 
 A fix for the double-click on a tracked item, which still went the old way in v0.12.2.
