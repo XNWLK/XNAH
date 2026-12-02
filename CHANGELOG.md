@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.14.0
+
+Your profit now takes off the deposits you lose when an auction of yours expires or you cancel it.
+
+- When you put up an auction, XNAH notes its deposit from your gold going down at that moment. It only watches your
+  gold and changes nothing in the game, so this counts auctions put up from this version on.
+- When the deposit can't be told apart (a purchase or a cancel at the same moment, or several auctions at once that
+  don't pair up with the gold going down), it is left out. XNAH never guesses it.
+- When an auction comes back by mail, expired or cancelled, its deposit counts as lost on that day. A stack that
+  partly sold loses only the deposit of the part that did not sell.
+- Your gold, Overview: a new "Deposits lost" line in the totals, an orange third line on the daily graph when any
+  were lost, and the deposits lost in the week bars' hover, Profit this week and Profit 4 weeks.
+- Your items: a new "Deposits lost" column. On an item's page, the Your profit box has a "Deposits lost" row.
+- Recent: expired and cancelled rows show the deposit lost as a minus amount. Gold over time: the weekly profit
+  takes the deposits lost off too.
+- The "Your sales and buys" export has rows "Deposit lost (expired)" and "Deposit lost (cancelled)".
+- Flips are unchanged: still a purchase and its sale.
+- Not counted: the extra charge for cancelling an auction that has a bid.
+- Fixed: an expired or cancelled mail with several stacks of the item (for example 60 ore coming back as 3 x 20) now
+  counts all of them, not only the first stack.
+- /xnah debug shows a "deposit noted" line each time XNAH notes a deposit.
+
 ## v0.13.0
 
 A click on a tracked item now searches it in the auction house, and a double-click opens its page there.
