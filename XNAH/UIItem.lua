@@ -1091,11 +1091,13 @@ local function craftRows(s, key)
 	local using = #X.RecipesUsing(id)
 	rows[#rows + 1] = {"Used in", using > 0 and (using .. " recipe" .. (using == 1 and "" or "s")) or (GREY .. "no recipes|r")}
 	local li = X.LedgerItem and X.LedgerItem(key)
-	if li and ((li.sold or 0) > 0 or (li.bought or 0) > 0) then
+	if li and ((li.sold or 0) > 0 or (li.bought or 0) > 0 or (li.lost or 0) > 0) then
 		rows[#rows + 1] = {"Your trades", "sold " .. X.Num(li.sold) .. ", bought " .. X.Num(li.bought)}
 		rows[#rows + 1] = {"Average price", GREY .. "sell |r" .. M(li.avgSell) .. GREY .. ", buy |r" .. M(li.avgBuy)}
 		rows[#rows + 1] = {"Your profit", signed(li.profit or 0) .. (li.sellThrough and (GREY .. ", " ..
 			string.format("%.0f%%", li.sellThrough * 100) .. " of posts sold|r") or "")}
+		-- deposits lost on expired or cancelled auctions of it (already taken off the profit)
+		if (li.lost or 0) > 0 then rows[#rows + 1] = {"Deposits lost", RED .. "-|r" .. M(li.lost)} end
 		if (li.soldPerDay or 0) > 0 then rows[#rows + 1] = {"You sell a day", X.Rate(li.soldPerDay)} end
 	else
 		rows[#rows + 1] = {"Your trades", GREY .. "none yet|r"}

@@ -436,7 +436,9 @@ function K.Tooltip(frame, title, text)
 	frame:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine(title)
-		if text then GameTooltip:AddLine(text, 1, 1, 1, true) end
+		local t = text
+		if type(t) == "function" then t = t() end -- worked out when hovered
+		if t then GameTooltip:AddLine(t, 1, 1, 1, true) end
 		GameTooltip:Show()
 	end)
 	frame:SetScript("OnLeave", function() GameTooltip:Hide() end)

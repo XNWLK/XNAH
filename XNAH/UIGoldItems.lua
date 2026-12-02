@@ -1,7 +1,7 @@
 -- Your gold view, "Your items" page (UI.AddGoldPage, order 6): your results per item, from the auction house mails
 -- (Ledger.lua): sold, bought, average buying and selling price, total profit, profit of one, average time to sell and
--- sell-through. Read-only; click a row to open the item, right-click for the item menu. Every column header tells
--- what it means when you hover it.
+-- sell-through, deposits lost. Read-only; click a row to open the item, right-click for the item menu. Every column
+-- header tells what it means when you hover it.
 local ADDON, X = ...
 local K, UI = X.K, X.UI
 
@@ -58,11 +58,13 @@ local COLS = {
 		sort = function(r) return r.avgBuy end},
 	{"Avg sell", 86, "RIGHT", text = function(r) return UI.MoneyCell(r.avgSell and X.Round(r.avgSell)) end,
 		sort = function(r) return r.avgSell end},
-	{"Total profit", 96, "RIGHT", text = function(r) return (r.sold or 0) > 0 and signed(r.profit) or NONE end,
-		sort = function(r) return (r.sold or 0) > 0 and r.profit or nil end},
+	{"Total profit", 96, "RIGHT", text = function(r) return ((r.sold or 0) > 0 or (r.lost or 0) > 0) and signed(r.profit) or NONE end,
+		sort = function(r) return ((r.sold or 0) > 0 or (r.lost or 0) > 0) and r.profit or nil end},
 	{"Profit each", 86, "RIGHT", text = function(r) return signed(r.profitEach) end, sort = function(r) return r.profitEach end},
 	{"Time to sell", 92, "RIGHT", text = timeCell, sort = function(r) return r.timeToSell end},
 	{"Sell-through", 84, "RIGHT", text = sellThrough, sort = function(r) return r.sellThrough end},
+	{"Deposits lost", 90, "RIGHT", text = function(r) return (r.lost or 0) > 0 and (RED .. "-|r" .. M(r.lost)) or NONE end,
+		sort = function(r) return (r.lost or 0) > 0 and r.lost or nil end},
 }
 -- the hover line of each column (the time-to-sell one says since when XNAH counts)
 local function tips()
@@ -73,9 +75,10 @@ local function tips()
 		"How many you bought on the auction house (from the purchase mails).",
 		"What you paid for one, on average. - = you never bought it there.",
 		"What one sold for, on average, after the auction house cut. - = you never sold it there.",
-		"What your sales brought (after the cut) minus what the units you sold cost you, at your average buying price. " ..
-			"Units you never bought there (farmed, crafted) cost nothing here.",
-		"Total profit divided by the units you sold.",
+		"What your sales brought (after the cut) minus what the units you sold cost you, at your average buying price, " ..
+			"minus deposits lost on expired or cancelled auctions of it. Units you never bought there (farmed, crafted) " ..
+			"cost nothing here.",
+		"Total profit divided by the units you sold (deposits lost included).",
 		"How long it took from putting an auction up to its sale, on average. XNAH learns when you put an auction up " ..
 			"from your auctions list at the auction house (open the Auctions tab now and then), so this fills in from " ..
 			(from and ("the day it started counting (" .. from .. ")") or "the day this version is installed") ..
@@ -83,6 +86,7 @@ local function tips()
 			"auctions only later, so the real time was longer.",
 		"How much of what you put up actually sold: units sold out of units sold + expired + cancelled (from the mails). " ..
 			"Auctions still running do not count yet. - = you never put it up (only bought it).",
+		UI.DepositsLostTip and UI.DepositsLostTip() or "Deposits lost on expired or cancelled auctions.",
 	}
 end
 
@@ -109,9 +113,10 @@ X.On("XNAH_LOGIN", function() dirty = true end)
 
 -- the line over the table: how many items, and over all of them the sell-through and the time to sell
 function X.GoldItemsSummary(rows)
-	local sold, posted, tts, ttsN, late = 0, 0, 0, 0, 0
+	local sold, posted, tts, ttsN, late, lost = 0, 0, 0, 0, 0, 0
 	for _, r in ipairs(rows) do
 		sold = sold + (r.sold or 0)
+		lost = lost + (r.lost or 0)
 		posted = posted + (r.posted or 0)
 		if r.timeToSell and (r.ttsUnits or 0) > 0 then
 			if r.ttsAtLeast then late = late + r.ttsUnits
@@ -119,7 +124,7 @@ function X.GoldItemsSummary(rows)
 		end
 	end
 	return {items = #rows, sellThrough = posted > 0 and sold / posted or nil, timeToSell = ttsN > 0 and tts / ttsN or nil,
-		ttsUnits = ttsN, lateUnits = late}
+		ttsUnits = ttsN, lateUnits = late, lost = lost}
 end
 
 local function build(f, w, h)
@@ -159,6 +164,7 @@ local function refresh(f)
 		else
 			parts[#parts + 1] = "time to sell: no numbers yet (it fills in as XNAH sees you put auctions up)"
 		end
+		if s.lost > 0 then parts[#parts + 1] = "deposits lost " .. plain(s.lost) end
 		f.note:SetText(GREY .. "All items: " .. table.concat(parts, "; ") .. ". Click a row to open the item.|r")
 	end
 	return X.Num(#f.rows) .. (#f.rows == 1 and " item" or " items")

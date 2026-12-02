@@ -2,7 +2,8 @@
 --   X.Realm().ledger = {sales = {...}, buys = {...}, expired = {...}, cancelled = {...}, seen = {[fingerprint] = t}}
 --   an entry = {t (when it happened), key (item key, nil when the item is not known yet), name, count, money (the whole
 --     sale or purchase price), cut (what the auction house kept), deposit, who (buyer or seller), char (your character),
---     pending = true (sold, the money is not in the mailbox yet)}
+--     pending = true (sold, the money is not in the mailbox yet), lost (expired / cancelled only: the deposit you lost on
+--     those units, copper; only when XNAH noted the deposit of the posting they came from)}
 -- Sold auctions bring an invoice ("seller"); a sale whose money is still on its way first brings a "sale pending" one
 -- ("seller_temp_invoice") - recorded once, and the real one an hour later only finishes it. Won auctions bring a
 -- "buyer" invoice. Expired and cancelled auctions bring no invoice: their subject tells.
@@ -15,13 +16,26 @@
 -- when the game sends it) is noted once, by its auction ID:
 --   ledger.posts = {{t (when it was put up, best guess), k (item key), q (how many), n (how many are not yet matched
 --     with a sale / expired / cancelled mail), c (character), id (auction ID), p (its buyout as the game gives it),
---     late = true (XNAH saw it only later: t is the LATEST it can have been put up)}}
+--     late = true (XNAH saw it only later: t is the LATEST it can have been put up), d (the deposit paid for the whole
+--     posting, copper; nil = not known)}}
 --   ledger.created = {[auction ID] = t} auctions the game told were just put up (kept 2 days)
+--   ledger.dep = {["auction ID"] = copper} deposits learned before the posting was seen in your auctions list (kept as
+--     long as ledger.created keeps the auction); ledger.depSince = when XNAH first noted a deposit
 --   ledger.postsSince = when XNAH first noted a posting (time to sell counts from then)
 -- A sale, expired or cancelled mail takes its units from the postings of the same character and item, oldest first
 -- (for a sale: those with the same price first). A sale then keeps tts (seconds from posting to the sale, on average
 -- over its units), ttsN (units matched) and ttsLate = true when a posting time was only a "latest" guess. Postings fully
 -- matched go after 2 days, the rest after 35 days (at most 1500 kept).
+--
+-- Deposits: the game takes the deposit from your gold when an auction is put up and gives it back with the money of a
+-- sale; on an auction that expires or that you cancel it is lost. XNAH learns it read-only, from two game events: the
+-- auction was created (AUCTION_HOUSE_AUCTION_CREATED, its auction ID) and your gold went down (PLAYER_MONEY, the drop
+-- from the gold seen before). They come within moments of each other, in either order; they are gathered until 3
+-- seconds pass with neither, then paired one to one in order (a post of several auctions: one of each per auction).
+-- Anything else in that time makes the deposit unknown (never guessed): a purchase, a cancel, more or fewer gold drops
+-- than auctions. An expired or cancelled mail's units then lose deposit x units / units posted (a stack that partly
+-- sold loses only the rest: the sold part's deposit came back with the sale). Lost deposits are a cost in every profit
+-- number (on the day of the mail); flips stay pairs of a purchase and a sale.
 local ADDON, X = ...
 
 local DAY = 86400
@@ -48,6 +62,9 @@ local function ledger()
 	return L
 end
 X.Ledger = ledger
+-- the deposit lost on an expired or cancelled entry (0 when not known: older entries, deposits XNAH did not see)
+local function lostOf(e) return type(e.lost) == "number" and e.lost or 0 end
+X.LedgerLostOf = lostOf
 
 -- [[ subjects of mails without an invoice ]] the game's text with %s turned into a capture
 local function subjectPattern(fmt)
@@ -128,7 +145,7 @@ local function buildIndex()
 		local s = index[id]
 		if not s then
 			s = {key = e.key, name = e.name, sold = 0, soldValue = 0, bought = 0, boughtValue = 0, expired = 0, cancelled = 0,
-				nSold = 0, nBought = 0, last = 0, sold30 = 0, ttsSum = 0, ttsN = 0, lateSum = 0, lateN = 0}
+				nSold = 0, nBought = 0, last = 0, sold30 = 0, ttsSum = 0, ttsN = 0, lateSum = 0, lateN = 0, lost = 0}
 			index[id] = s
 		end
 		if e.t and e.t > s.last then s.last = e.t end
@@ -155,22 +172,23 @@ local function buildIndex()
 		s.boughtValue = s.boughtValue + (e.money or 0)
 		s.nBought = s.nBought + 1
 	end
-	for _, e in ipairs(L.expired) do local s = slot(e) s.expired = s.expired + (e.count or 1) end
-	for _, e in ipairs(L.cancelled) do local s = slot(e) s.cancelled = s.cancelled + (e.count or 1) end
+	for _, e in ipairs(L.expired) do local s = slot(e) s.expired, s.lost = s.expired + (e.count or 1), s.lost + lostOf(e) end
+	for _, e in ipairs(L.cancelled) do local s = slot(e) s.cancelled, s.lost = s.cancelled + (e.count or 1), s.lost + lostOf(e) end
 	return index
 end
 
 -- the numbers worked out from the sums: averages, sell-through and profit
 -- profit = what the sales brought (after the cut) minus what the sold units cost you, at your average buying price
--- (units you never bought - farmed or crafted - cost nothing here)
+-- (units you never bought - farmed or crafted - cost nothing here), minus the deposits lost on expired or cancelled
+-- auctions of it
 local function finish(s)
 	local out = {sold = s.sold, soldValue = s.soldValue, bought = s.bought, boughtValue = s.boughtValue,
-		expired = s.expired, cancelled = s.cancelled, key = s.key, name = s.name, last = s.last}
+		expired = s.expired, cancelled = s.cancelled, key = s.key, name = s.name, last = s.last, lost = s.lost or 0}
 	local posted = s.sold + s.expired + s.cancelled
 	out.sellThrough = posted > 0 and s.sold / posted or nil
 	out.avgSell = s.sold > 0 and s.soldValue / s.sold or nil
 	out.avgBuy = s.bought > 0 and s.boughtValue / s.bought or nil
-	out.profit = s.soldValue - (out.avgBuy or 0) * math.min(s.sold, s.bought)
+	out.profit = s.soldValue - (out.avgBuy or 0) * math.min(s.sold, s.bought) - out.lost
 	-- units you sold a day over the last 30 days (or over the days since the ledger's first entry, when fewer)
 	out.soldPerDay = (s.sold30 or 0) / (covered or SPEED_DAYS)
 	out.posted = posted
@@ -184,11 +202,13 @@ local function finish(s)
 	end
 	return out
 end
-local SUMS = {"sold", "soldValue", "bought", "boughtValue", "expired", "cancelled", "sold30", "ttsSum", "ttsN", "lateSum", "lateN"}
+local SUMS = {"sold", "soldValue", "bought", "boughtValue", "expired", "cancelled", "sold30", "ttsSum", "ttsN", "lateSum", "lateN",
+	"lost"}
 
 -- X.LedgerItem(key) -> {sold (units), soldValue (copper after the cut), bought, boughtValue, expired, cancelled,
--- sellThrough (0..1 or nil), avgSell, avgBuy, profit, soldPerDay (units you sold a day over the last 30 days, or over
--- the days since the ledger's first entry when it is younger; 0 when none sold lately), posted (sold + expired +
+-- sellThrough (0..1 or nil), avgSell, avgBuy, profit (deposits lost taken off), lost (deposits lost on expired /
+-- cancelled auctions), soldPerDay (units you sold a day over the last 30 days, or over the days since the ledger's first
+-- entry when it is younger; 0 when none sold lately), posted (sold + expired +
 -- cancelled units), profitEach (profit / units sold), timeToSell (seconds from putting it up to the sale, average over
 -- the units matched with a posting XNAH saw; nil when none), ttsUnits (those units), ttsAtLeast = true (every posting
 -- was seen only later: the real time was at least this)} or nil when never traded
@@ -202,7 +222,7 @@ function X.LedgerItem(key)
 	local b = name and idx["n:" .. name:lower()]
 	if not a and not b then return nil end
 	local s = {key = key, name = name, sold = 0, soldValue = 0, bought = 0, boughtValue = 0, expired = 0, cancelled = 0, last = 0, sold30 = 0,
-		ttsSum = 0, ttsN = 0, lateSum = 0, lateN = 0}
+		ttsSum = 0, ttsN = 0, lateSum = 0, lateN = 0, lost = 0}
 	for _, part in ipairs({a or false, b or false}) do
 		if part then
 			for _, f in ipairs(SUMS) do s[f] = s[f] + part[f] end
@@ -213,7 +233,7 @@ function X.LedgerItem(key)
 end
 
 -- every item traded: rows {key or nil, name, sold, soldValue, bought, boughtValue, expired, cancelled, sellThrough,
--- avgSell, avgBuy, profit, soldPerDay, last, posted, profitEach, timeToSell, ttsUnits, ttsAtLeast} (see X.LedgerItem)
+-- avgSell, avgBuy, profit, lost, soldPerDay, last, posted, profitEach, timeToSell, ttsUnits, ttsAtLeast} (see X.LedgerItem)
 function X.LedgerByItem()
 	local idx = (index and indexDay == X.Day()) and index or buildIndex()
 	local out = {}
@@ -223,7 +243,7 @@ function X.LedgerByItem()
 end
 
 -- the latest entries, newest first: rows {t, what ("sold" / "bought" / "expired" / "cancelled"), key, name, count,
--- money (after the cut for a sale), char, pending}
+-- money (after the cut for a sale), char, pending, lost (expired / cancelled: the deposit lost, when known)}
 function X.LedgerRecent(limit)
 	local L = ledger()
 	local out = {}
@@ -232,7 +252,7 @@ function X.LedgerRecent(limit)
 			local money = e.money
 			if what == "sold" and money then money = money - (e.cut or 0) end
 			out[#out + 1] = {t = e.t, what = what, key = e.key, name = e.name, count = e.count, money = money,
-				who = e.who, char = e.char, pending = e.pending}
+				who = e.who, char = e.char, pending = e.pending, lost = e.lost}
 		end
 	end
 	add(L.sales, "sold")
@@ -244,12 +264,12 @@ function X.LedgerRecent(limit)
 	return out
 end
 
--- X.LedgerTotals(fromTime) -> {income (sales after the cut), spent, cut, profit (income - spent), sales, buys (numbers
--- of mails)}; fromTime nil = everything kept
+-- X.LedgerTotals(fromTime) -> {income (sales after the cut), spent, cut, lost (deposits lost on expired / cancelled
+-- auctions), profit (income - spent - lost), sales, buys (numbers of mails)}; fromTime nil = everything kept
 function X.LedgerTotals(from)
 	local L = ledger()
 	from = from or 0
-	local r = {income = 0, spent = 0, cut = 0, profit = 0, sales = 0, buys = 0}
+	local r = {income = 0, spent = 0, cut = 0, lost = 0, profit = 0, sales = 0, buys = 0}
 	for _, e in ipairs(L.sales) do
 		if (e.t or 0) >= from then
 			r.income = r.income + (e.money or 0) - (e.cut or 0)
@@ -263,18 +283,24 @@ function X.LedgerTotals(from)
 			r.buys = r.buys + 1
 		end
 	end
-	r.profit = r.income - r.spent
+	for _, kind in ipairs({"expired", "cancelled"}) do
+		for _, e in ipairs(L[kind]) do
+			if (e.t or 0) >= from then r.lost = r.lost + lostOf(e) end
+		end
+	end
+	r.profit = r.income - r.spent - r.lost
 	return r
 end
 
--- X.LedgerDays(days) -> {{day, income, spent}, ...} one per day, oldest first, the last `days` days (today included)
+-- X.LedgerDays(days) -> {{day, income, spent, lost (deposits lost), profit (income - spent - lost)}, ...} one per day,
+-- oldest first, the last `days` days (today included)
 function X.LedgerDays(days)
 	days = days or 30
 	local today = X.Day()
 	local first = today - days + 1
 	local out, byDay = {}, {}
 	for d = first, today do
-		local row = {day = d, income = 0, spent = 0}
+		local row = {day = d, income = 0, spent = 0, lost = 0, profit = 0}
 		out[#out + 1] = row
 		byDay[d] = row
 	end
@@ -287,6 +313,13 @@ function X.LedgerDays(days)
 		local row = byDay[X.Day(e.t or 0)]
 		if row then row.spent = row.spent + (e.money or 0) end
 	end
+	for _, kind in ipairs({"expired", "cancelled"}) do
+		for _, e in ipairs(L[kind]) do
+			local row = byDay[X.Day(e.t or 0)]
+			if row then row.lost = row.lost + lostOf(e) end
+		end
+	end
+	for _, row in ipairs(out) do row.profit = row.income - row.spent - row.lost end
 	return out
 end
 
@@ -336,8 +369,9 @@ function X.AHSeconds(from)
 end
 
 -- X.GoldPerHour(days) -> {perHour (copper an hour, nil under one minute counted), profit (sales after the cut minus
--- purchases), seconds (auction house time), since (time the numbers start)} over the last `days` days (today
--- included; nil = since XNAH started counting the time). Days before the counting started are left out of both.
+-- purchases and deposits lost), seconds (auction house time), since (time the numbers start)} over the last `days`
+-- days (today included; nil = since XNAH started counting the time). Days before the counting started are left out of
+-- both.
 function X.GoldPerHour(days)
 	local r = X.Realm()
 	local today = X.Day()
@@ -353,14 +387,15 @@ end
 -- [[ profit per week ]] weeks start on Monday (server days)
 local function weekOf(day) return math.floor((day + 3) / 7) end
 X.LedgerWeekOf = weekOf
--- X.LedgerWeeks(n) -> {{start (day number of its Monday), income (sales after the cut), spent, profit, sales, buys,
--- seconds (auction house time)}, ...} the last n weeks (this one included), oldest first
+-- X.LedgerWeeks(n) -> {{start (day number of its Monday), income (sales after the cut), spent, lost (deposits lost),
+-- profit (income - spent - lost), sales, buys, seconds (auction house time)}, ...} the last n weeks (this one included),
+-- oldest first
 function X.LedgerWeeks(n)
 	n = n or 12
 	local this = weekOf(X.Day())
 	local out, byWeek = {}, {}
 	for w = this - n + 1, this do
-		local row = {week = w, start = w * 7 - 3, income = 0, spent = 0, profit = 0, sales = 0, buys = 0, seconds = 0}
+		local row = {week = w, start = w * 7 - 3, income = 0, spent = 0, lost = 0, profit = 0, sales = 0, buys = 0, seconds = 0}
 		out[#out + 1] = row
 		byWeek[w] = row
 	end
@@ -379,6 +414,12 @@ function X.LedgerWeeks(n)
 			row.buys = row.buys + 1
 		end
 	end
+	for _, kind in ipairs({"expired", "cancelled"}) do
+		for _, e in ipairs(L[kind]) do
+			local row = byWeek[weekOf(X.Day(e.t or 0))]
+			if row then row.lost = row.lost + lostOf(e) end
+		end
+	end
 	for d, secs in pairs(X.Realm().ahTime or {}) do
 		local row = byWeek[weekOf(d)]
 		if row then row.seconds = row.seconds + secs end
@@ -387,12 +428,13 @@ function X.LedgerWeeks(n)
 		local row = byWeek[this]
 		row.seconds = row.seconds + math.min(AH_MAX, math.max(0, X.Now() - ahSince))
 	end
-	for _, row in ipairs(out) do row.profit = row.income - row.spent end
+	for _, row in ipairs(out) do row.profit = row.income - row.spent - row.lost end
 	return out
 end
 
 -- [[ flips ]] items you bought and later sold. Per item the units sold are matched with the units bought before them,
--- oldest first; units sold that were never bought (farmed, crafted) are left out.
+-- oldest first; units sold that were never bought (farmed, crafted) are left out. Deposits lost are not taken off here
+-- (a flip is a purchase and a sale; the sale gave its deposit back): they count in the other profit numbers.
 -- X.LedgerFlips(from) -> rows {key, name, units, cost (paid for them), income (their sales after the cut), profit,
 -- each (profit of one), buyEach, sellEach, pct (profit / cost), last (latest sale)}, the best profit of one first, the
 -- worst last. from = only sales from then on count (nil = all kept)
@@ -490,6 +532,14 @@ local function prune(now)
 	if L.created then
 		for id, t in pairs(L.created) do if t < now - POST_DONE_KEEP then L.created[id] = nil end end
 	end
+	-- deposits not yet given to a posting: kept as long as the auction is in ledger.created
+	if L.dep then
+		local any = false
+		for id in pairs(L.dep) do
+			if not (L.created and L.created[tonumber(id)]) then L.dep[id] = nil else any = true end
+		end
+		if not any then L.dep = nil end
+	end
 	-- auction house time: a year
 	local r = X.Realm()
 	if r.ahTime then
@@ -547,7 +597,10 @@ function X.LedgerSawAuctions(list, now)
 			local made = L.created[a.id]
 			if made and made <= now then t, late = made, nil end
 			local q = (a.qty and a.qty > 0) and a.qty or 1
-			L.posts[#L.posts + 1] = {t = t, k = a.key, q = q, n = q, c = char, id = a.id, p = a.price, late = late}
+			-- its deposit, when XNAH learned it before the list came
+			local d = L.dep and L.dep[tostring(a.id)]
+			if d then L.dep[tostring(a.id)] = nil end
+			L.posts[#L.posts + 1] = {t = t, k = a.key, q = q, n = q, c = char, id = a.id, p = a.price, late = late, d = d}
 			added = added + 1
 		end
 	end
@@ -555,14 +608,73 @@ function X.LedgerSawAuctions(list, now)
 	return added
 end
 
+-- [[ deposits ]] (see the top of this file) read-only: two game events and GetMoney, nothing of the game's auction
+-- house window is read or touched, nothing runs inside the game's own posting
+local DEP_WAIT = 3 -- seconds without a new auction or gold drop that end a group
+local lastMoney    -- your gold at the last PLAYER_MONEY (or login / opening the auction house)
+local group = {ids = {}, drops = {}}
+local function moneyNow()
+	local m = GetMoney and X.Plain(X.Try(GetMoney))
+	return type(m) == "number" and m or nil
+end
+-- the deposit of auction `id` (copper for the whole auction): on its posting, or kept until the posting is seen
+function X.LedgerNoteDeposit(id, copper)
+	if type(id) ~= "number" or type(copper) ~= "number" or copper < 0 then return false end
+	local L = ledger()
+	L.depSince = L.depSince or X.Now()
+	for i = #(L.posts or {}), 1, -1 do
+		if L.posts[i].id == id then L.posts[i].d = copper return true end
+	end
+	L.dep = L.dep or {}
+	L.dep[tostring(id)] = copper
+	return true
+end
+-- the group is over: one gold drop per new auction, in order, and nothing else in between -> those are their deposits
+local function settleDeposits()
+	local g = group
+	group = {ids = {}, drops = {}}
+	if #g.ids == 0 then return end
+	if g.spoiled or #g.drops ~= #g.ids then
+		X.Debug("deposit not known for " .. #g.ids .. " new auction" .. (#g.ids == 1 and "" or "s") .. " (" .. #g.drops ..
+			" gold drops" .. (g.spoiled and (", " .. g.spoiled) or "") .. ")")
+		return
+	end
+	for i, id in ipairs(g.ids) do X.LedgerNoteDeposit(id, g.drops[i]) end
+	X.Debug("deposit noted: " .. table.concat(g.drops, ", ") .. " copper")
+end
+X.LedgerSettleDeposits = settleDeposits
+local function depositWait() X.Debounce("xnah-deposit", DEP_WAIT, settleDeposits) end
+X.On("PLAYER_MONEY", function()
+	local m = moneyNow()
+	if not m then return end
+	if lastMoney and m < lastMoney and (X.ahOpen or #group.ids > 0) then
+		group.drops[#group.drops + 1] = lastMoney - m
+		depositWait()
+	end
+	lastMoney = m
+end)
+X.On("XNAH_LOGIN", function() lastMoney = moneyNow() end)
+X.On("AUCTION_HOUSE_SHOW", function() lastMoney = moneyNow() or lastMoney end)
+-- gold that goes for something else at the auction house: the deposits of that moment are not known
+for _, ev in ipairs({"AUCTION_HOUSE_PURCHASE_COMPLETED", "ITEM_PURCHASED", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASED",
+	"BID_ADDED", "AUCTION_CANCELED"}) do
+	X.On(ev, function()
+		group.spoiled = ev
+		depositWait()
+	end)
+end
+
 -- the game says an auction was just put up: note when, and ask for your auctions a moment later (only while the
--- auction house is open and nothing else is being asked), so its posting time is exact
+-- auction house is open and nothing else is being asked), so its posting time is exact; its deposit is the gold drop
+-- that comes with it (above)
 X.On("AUCTION_HOUSE_AUCTION_CREATED", function(id)
 	id = X.Plain(id)
 	if type(id) ~= "number" or not X.db then return end
 	local L = ledger()
 	L.created = L.created or {}
 	if not L.created[id] then L.created[id] = X.Now() end
+	group.ids[#group.ids + 1] = id
+	depositWait()
 	X.Debounce("xnah-ledger-owned", 2, function()
 		if not (X.ahOpen and C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions) then return end
 		if X.scan and X.scan.state ~= "idle" then return end
@@ -578,7 +690,8 @@ local function samePrice(p, unit)
 	return math.abs(unit - one) <= one * 0.01 + 1 or math.abs(unit - all) <= all * 0.01 + 1
 end
 -- a mail's units taken from the postings: same character and item, put up before the mail came; for a sale, postings of
--- the same price first; then the oldest first. A sale gets tts / ttsN / ttsLate.
+-- the same price first; then the oldest first. A sale gets tts / ttsN / ttsLate. An expired or cancelled mail gets lost =
+-- the deposit of its units (deposit x units / units posted, from postings whose deposit is known).
 local function matchPosts(L, kind, e)
 	if not (L.posts and e.key) then return end
 	local want = e.count or 1
@@ -596,11 +709,12 @@ local function matchPosts(L, kind, e)
 		if a.price ~= b.price then return a.price end
 		return (a.p.t or 0) < (b.p.t or 0)
 	end)
-	local units, secs, late = 0, 0, false
+	local units, secs, late, lost = 0, 0, false, 0
 	for _, c in ipairs(cands) do
 		if want <= 0 then break end
 		local p = c.p
 		local take = math.min(want, p.n)
+		if kind ~= "sale" and type(p.d) == "number" and p.d > 0 then lost = lost + p.d * take / math.max(1, p.q or 1) end
 		p.n = p.n - take
 		want = want - take
 		units = units + take
@@ -609,6 +723,8 @@ local function matchPosts(L, kind, e)
 	end
 	if kind == "sale" and units > 0 then
 		e.tts, e.ttsN, e.ttsLate = X.Round(secs / units), units, late or nil
+	elseif kind ~= "sale" and lost > 0 then
+		e.lost = X.Round(lost)
 	end
 end
 X.LedgerMatchPosts = function(kind, e) matchPosts(ledger(), kind, e) end
@@ -673,7 +789,7 @@ local function readMail()
 	byName = nil
 	for i = 1, n do
 		local _, _, _, subject, _, _, daysLeft = X.Try(GetInboxHeaderInfo, i)
-		local kind, name, who, money, count, cut, deposit, link
+		local kind, name, who, money, count, cut, deposit, link, units
 		local itype, iname, iplayer, bid, _, ideposit, consignment, _, _, _, icount
 		if GetInboxInvoiceInfo then
 			itype, iname, iplayer, bid, _, ideposit, consignment, _, _, _, icount = X.Try(GetInboxInvoiceInfo, i)
@@ -694,6 +810,14 @@ local function readMail()
 					local iname2, _, _, c = X.Try(GetInboxItem, i, 1)
 					if iname2 and iname2 ~= "" then name = iname2 end
 					count = c
+					-- the units may come back in several stacks: all of them count (the fingerprint below keeps the first
+					-- stack's count, as before, so a mail read by an older version is not counted again)
+					local total = tonumber(c) or 0
+					for a = 2, 16 do -- a mail holds at most 16 items
+						local n2, _, _, c2 = X.Try(GetInboxItem, i, a)
+						if n2 and n2 == iname2 and tonumber(c2) then total = total + c2 end
+					end
+					if total > (tonumber(c) or 0) then units = total end
 				end
 			end
 		end
@@ -714,7 +838,7 @@ local function readMail()
 			if not seen then
 				L.seen[base .. "|" .. b .. "#" .. nth] = arrival
 				local key = keyFor(link, name)
-				local e = {t = arrival, key = key, name = name, count = count, money = money, who = who, char = char}
+				local e = {t = arrival, key = key, name = name, count = units or count, money = money, who = who, char = char}
 				if kind == "sale" then
 					-- the real invoice of a sale recorded while its money was on the way: that one is finished
 					local p = findSale(L, name, count, money, who, arrival - 3 * 3600, arrival + BUCKET * 2, true)
@@ -777,8 +901,8 @@ end)
 -- [[ your gold in numbers ]] (was the Home page's; feeds the "Your gold" view)
 --   X.GoldNumbers() -> {gold (all characters of this realm), goldToday, goldWeek (changes; nil before XNAH has seen
 --     the gold), goldDays (days the 7-day change covers), chars, today = {income (sales after the cut), units, sales
---     (mails), spent, bought, expired, cancelled}, week = the same for the last 7 days (today included), profitWeek
---     (income - spent), top = {{key, name, income, units}, ...} (best sellers of the last 7 days, at most 5), best =
+--     (mails), spent, bought, expired, cancelled, lost (deposits lost)}, week = the same for the last 7 days (today
+--     included), profitWeek (income - spent - lost), top = {{key, name, income, units}, ...} (best sellers of the last 7 days, at most 5), best =
 --     top[1], worth, worthWeek (net worth and its change over 7 days), lastFull, scanAge (seconds), scanLeft (seconds
 --     until the server allows the next full scan), scanReady, scanning, ahOpen}
 -- Gold of the day: XNAH notes each character's gold the first time it sees it on a day:
@@ -832,7 +956,7 @@ do
 		end
 	end
 
-	local function newSums() return {income = 0, units = 0, sales = 0, spent = 0, bought = 0, expired = 0, cancelled = 0} end
+	local function newSums() return {income = 0, units = 0, sales = 0, spent = 0, bought = 0, expired = 0, cancelled = 0, lost = 0} end
 
 	local function goldNumbers(n)
 		local book = goldBook()
@@ -902,8 +1026,9 @@ do
 			for _, e in ipairs(L[what] or {}) do
 				local t = e.t or 0
 				if t >= w0 then
-					week[what] = week[what] + (e.count or 1)
-					if t >= t0 then today[what] = today[what] + (e.count or 1) end
+					local lost = lostOf(e)
+					week[what], week.lost = week[what] + (e.count or 1), week.lost + lost
+					if t >= t0 then today[what], today.lost = today[what] + (e.count or 1), today.lost + lost end
 				end
 			end
 		end
@@ -939,7 +1064,7 @@ do
 			goldNumbers(n)
 			ledgerNumbers(n, now)
 			worthNumbers(n, now)
-			n.profitWeek = n.week.income - n.week.spent
+			n.profitWeek = n.week.income - n.week.spent - n.week.lost
 			numbers, numbersAt, numbersDirty = n, now, false
 		end
 		-- these change by the second: always now

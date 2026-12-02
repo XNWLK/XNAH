@@ -182,6 +182,19 @@ function W.mailCancelled(id, count, suffix)
 		items = {{id = id, count = count or 1, suffix = suffix}}}
 end
 
+-- an expired (or cancelled) mail that brings `count` back in stacks of `stack` (as the game does for many units)
+function W.mailBackInStacks(id, count, stack, cancelled, suffix)
+	local m = cancelled and W.mailCancelled(id, count, suffix) or W.mailExpired(id, count, suffix)
+	m.items = {}
+	local left = count
+	while left > 0 do
+		local k = math.min(stack, left)
+		m.items[#m.items + 1] = {id = id, count = k, suffix = suffix}
+		left = left - k
+	end
+	return m
+end
+
 -- W.mailAgo(mail, days): the mail arrived `days` days ago (it has 30 - days days left, as auction house mails do)
 function W.mailAgo(m, days)
 	m.daysLeft = 30 - days

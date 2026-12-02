@@ -466,7 +466,9 @@ function makers.history(opts)
 	return spec
 end
 -- sales and buys: profit of a sale = what it brought after the cut minus the units at your average buying price of the
--- item (units you never bought, farmed or crafted, cost nothing - as on the Your gold pages)
+-- item (units you never bought, farmed or crafted, cost nothing - as on the Your gold pages); an expired or cancelled
+-- auction whose deposit was lost (when XNAH noted it) is a row "Deposit lost (expired / cancelled)" with that deposit as
+-- a negative profit
 function makers.ledger(opts)
 	local spec = {header = "Date\tWhat\tItem\tQuantity\tPrice each (gold)\tTotal (gold)\tAuction house cut (gold)\t" ..
 		"Profit (gold)\tCharacter", list = {}}
@@ -475,6 +477,11 @@ function makers.ledger(opts)
 	for _, kind in ipairs({"sales", "buys"}) do
 		for _, e in ipairs(L[kind] or {}) do
 			if not from or (e.t or 0) >= from then spec.list[#spec.list + 1] = {e = e, sold = kind == "sales"} end
+		end
+	end
+	for _, kind in ipairs({"expired", "cancelled"}) do
+		for _, e in ipairs(L[kind] or {}) do
+			if (X.LedgerLostOf(e) > 0) and (not from or (e.t or 0) >= from) then spec.list[#spec.list + 1] = {e = e, lost = kind} end
 		end
 	end
 	table.sort(spec.list, function(a, b)
@@ -488,6 +495,10 @@ function makers.ledger(opts)
 		local count = e.count or 1
 		local money = e.money or 0
 		local name = e.key and X.ItemName(e.key) or e.name or "?"
+		if x.lost then
+			return X.Date(e.t and math.floor(e.t), "%Y-%m-%d %H:%M") .. "\tDeposit lost (" .. x.lost .. ")\t" .. clean(name) .. "\t" ..
+				count .. "\t\t\t\t" .. gold(-X.LedgerLostOf(e)) .. "\t" .. clean(e.char or "")
+		end
 		local each = count > 0 and money / count or nil
 		local cut, profit = "", ""
 		if x.sold then

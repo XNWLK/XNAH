@@ -36,6 +36,8 @@ table.insert(W.onReset, function()
 	W.money = 1234567
 	W.buyToBags = false
 	W.moneyLate = false     -- true: PlaceBid's gold goes only after its purchase event (as seen in the game)
+	W.depositOrder = "event" -- posting: "event" = AUCTION_HOUSE_AUCTION_CREATED first, "money" = PLAYER_MONEY first
+	W.moneyLag = 0.1        -- seconds between the two
 	W.bids = {}            -- every PlaceBid: {auctionID, amount}
 end)
 
@@ -140,23 +142,61 @@ local function makePost(loc, duration, qty, unit, commodity)
 	if bagCount(id, suffix) < qty then W.after(0.2, function() W.fire("AUCTION_HOUSE_POST_ERROR") end) return false end
 	local d = deposit(id, duration, qty) or 0
 	if (W.money or 0) < d then W.after(0.2, function() W.fire("AUCTION_HOUSE_POST_ERROR") end) return false end
-	W.money = W.money - d
 	takeFromBags(id, qty, loc.bagID, loc.slotIndex, suffix)
 	local made = {}
 	local n, each = 1, qty
 	if not commodity then n, each = qty, 1 end -- other items: one auction each
 	for _ = 1, n do
 		local a = {itemID = id, suffix = suffix, count = each, buyout = math.floor(unit * each + 0.5), bid = 0, owner = W.me,
-			timeLeft = 3, seconds = ({7200, 28800, 86400})[duration], status = 0, commodity = commodity, posted = W.NOW}
+			timeLeft = 3, seconds = ({7200, 28800, 86400})[duration], status = 0, commodity = commodity, posted = W.NOW,
+			-- the deposit taken for it: a commodity's for all its units, other items one auction at a time
+			deposit = commodity and d or (deposit(id, duration, 1) or 0)}
 		idOf(a)
 		W.ah[#W.ah + 1] = a
 		W.owned[#W.owned + 1] = a
-		made[#made + 1] = a.id
+		made[#made + 1] = a
 	end
-	W.after(0.3, function()
-		for _, aid in ipairs(made) do W.fire("AUCTION_HOUSE_AUCTION_CREATED", aid) end
-		W.fire("BAG_UPDATE_DELAYED")
-	end)
+	-- the server answers each auction (several: one after another, as the game's multi-post): the deposit leaves your
+	-- gold (PLAYER_MONEY, GetMoney lower from then on) and the auction is told (AUCTION_HOUSE_AUCTION_CREATED), in the
+	-- order W.depositOrder says ("event" first by default, or "money" first), W.moneyLag seconds apart
+	for i, a in ipairs(made) do
+		local at = 0.3 * i
+		local function pay()
+			if (a.deposit or 0) > 0 then
+				W.money = W.money - a.deposit
+				W.fire("PLAYER_MONEY")
+			end
+		end
+		local function tell() W.fire("AUCTION_HOUSE_AUCTION_CREATED", a.id) end
+		if W.depositOrder == "money" then
+			W.after(at, pay)
+			W.after(at + W.moneyLag, tell)
+		else
+			W.after(at, tell)
+			W.after(at + W.moneyLag, pay)
+		end
+	end
+	W.after(0.3 * n + 0.2, function() W.fire("BAG_UPDATE_DELAYED") end)
+	return true
+end
+-- puts an auction up the way the game's Post button does (inside a click): W.post(bag, slot, qty, unitPrice, duration)
+-- -> true when the server took it (commodities in one auction, other items one auction each)
+function W.post(bag, slot, qty, unit, duration)
+	local loc = W.env.CreateFromMixins(W.env.ItemLocationMixin)
+	loc:SetBagAndSlot(bag, slot)
+	local s = slotOf(loc)
+	if not s then return false end
+	local AH = W.env.C_AuctionHouse
+	local was = W.hardware
+	W.hardware = true
+	local ok, res
+	if isCommodity(s.id) then
+		ok, res = pcall(AH.PostCommodity, loc, duration or 3, qty, unit)
+	else
+		ok, res = pcall(AH.PostItem, loc, duration or 3, qty, nil, unit)
+	end
+	W.hardware = was
+	if not ok then error(res, 0) end
 	return true
 end
 
@@ -256,6 +296,7 @@ table.insert(W.onEnv, function(env)
 				table.remove(W.owned, i)
 				removeAuction(a)
 				W.money = W.money - (W.cancelCost or 0)
+				if (W.cancelCost or 0) > 0 then W.after(0.25, function() W.fire("PLAYER_MONEY") end) end
 				W.returned[#W.returned + 1] = {id = a.itemID, count = a.count}
 				W.after(0.3, function() W.fire("AUCTION_CANCELED", id) end)
 				return
@@ -302,6 +343,7 @@ table.insert(W.onEnv, function(env)
 			if a.count <= 0 then removeAuction(a) end
 		end
 		W.money = W.money - total
+		W.after(0.25, function() W.fire("PLAYER_MONEY") end)
 		W.won[#W.won + 1] = {id = id, count = qty, price = total}
 		if W.buyToBags then toBags(id, qty) end
 		W.after(0.3, function()
@@ -325,13 +367,16 @@ table.insert(W.onEnv, function(env)
 		end
 		a.count = (a.count or 1) - 1
 		if a.count <= 0 then removeAuction(a) else a.buyout = one * a.count end
-		if not W.moneyLate then W.money = W.money - one end
+		if not W.moneyLate then
+			W.money = W.money - one
+			W.after(0.25, function() W.fire("PLAYER_MONEY") end)
+		end
 		W.won[#W.won + 1] = {id = a.itemID, count = 1, suffix = a.suffix, price = one}
 		if W.buyToBags then toBags(a.itemID, 1, a.suffix) end
 		W.after(0.3, function()
 			W.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", auctionID)
 			W.fire("ITEM_PURCHASED", a.itemID)
-			if W.moneyLate then W.after(0.2, function() W.money = W.money - one end) end
+			if W.moneyLate then W.after(0.2, function() W.money = W.money - one W.fire("PLAYER_MONEY") end) end
 		end)
 	end
 

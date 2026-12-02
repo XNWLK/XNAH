@@ -3,8 +3,10 @@
 -- you dragged it into, watchOrder - left as they are); it gets a copy of:
 --   - the characters of the other accounts (XNAHDB.chars[name] with acct = that account's label) and their net worth
 --     history, so the Wealth page shows every character;
---   - the ledger entries (sales, purchases, expired, cancelled) of those characters, and their gold history
---     (realm goldHist; your own postings, ledger.posts, stay with each account: only its own mails are matched with them);
+--   - the ledger entries (sales, purchases, expired, cancelled) of those characters, whole (every field, also the
+--     deposit lost on an expired or cancelled one, e.lost), and their gold history (realm goldHist; your own postings,
+--     ledger.posts with their deposits, and ledger.dep / depSince stay with each account: only its own mails are matched
+--     with them);
 --   - prices: per item the newest observation of any account (a scan on one account helps all; the item's Patterns
 --     grid, item.pw, is the newest one of any account), vendor prices, recipes and which characters know them;
 --   - your notes on the graphs (realm notes): per day the one written (or removed) last on any account.

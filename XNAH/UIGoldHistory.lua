@@ -4,7 +4,8 @@
 --     net worth, each character - picked in a small menu)
 --   top graph: gold of each character and of all of them together (X.GoldHistory, Inventory.lua), and net worth
 --     (X.WorthHistory), one point a day, with a legend
---   bottom graph: profit per week (sales after the cut minus purchases, X.LedgerWeeks) and its 4-week average
+--   bottom graph: profit per week (sales after the cut minus purchases and deposits lost, X.LedgerWeeks) and its 4-week
+--     average
 -- Worked out again only when the gold, the items or the ledger changed, or another range / line was picked.
 local ADDON, X = ...
 local K, UI = X.K, X.UI
@@ -24,8 +25,9 @@ local TILES = {
 	{"Change, 7 days", "How much the gold of all your characters changed over the last 7 days. XNAH notes the gold every " ..
 		"day it sees it; when it has not seen 7 days yet, the change covers the days it has (told next to it)."},
 	{"Change, 30 days", "The same over the last 30 days."},
-	{"Best week", "Your best week of profit (auction house sales after the cut minus what you bought there) among the " ..
-		"weeks in the profit graph below. Next to it: the Monday it started."},
+	{"Best week", "Your best week of profit (auction house sales after the cut, minus what you bought there, minus " ..
+		"deposits lost on expired or cancelled auctions) among the weeks in the profit graph below. Next to it: the " ..
+		"Monday it started."},
 	{"Profit a week", "Your average profit a week over the weeks in the profit graph below (only weeks since XNAH has " ..
 		"read your auction house mails count). Next to it: how many weeks."},
 }
@@ -277,7 +279,7 @@ local function build(f, w, h)
 	f.gold = K.Graph(f, w, 232)
 	f.gold:SetPoint("TOPLEFT", 0, -gy - 16)
 	local py = gy + 16 + 232 + 8
-	local pt = K.Label(f, "Profit per week " .. GREY .. "(sales after the cut minus purchases; weeks start on Monday; " ..
+	local pt = K.Label(f, "Profit per week " .. GREY .. "(sales after the cut minus purchases and deposits lost; weeks start on Monday; " ..
 		"the " .. AVG_WEEKS .. "-week average shows the trend)|r", "GameFontNormalSmall")
 	pt:SetPoint("TOPLEFT", 4, -py)
 	f.profit = K.Graph(f, w, math.max(80, h - py - 16))

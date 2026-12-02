@@ -3,8 +3,9 @@
 -- On top, always: number tiles (gold today, gold this week, profit this week, profit of the last 4 weeks, gold per hour
 -- at the auction house, net worth and its change this week). Under them small buttons pick the page shown (other files
 -- add pages with UI.AddGoldPage, below):
---   Overview      income and spent per day (30 days, a graph), profit per week (12 weeks, bars), totals for 7 days /
---                 30 days / all, and your flips (items you bought and later sold: best first, worst last)
+--   Overview      income and spent per day (30 days, a graph; deposits lost too when there were any), profit per week
+--                 (12 weeks, bars), totals for 7 days / 30 days / all (with deposits lost), and your flips (items
+--                 you bought and later sold: best first, worst last)
 --   Best sellers  what you sold and bought of each item (sold, income, average price, sell-through)
 --   Recent        every auction house mail read, newest first (sales, purchases, expired, cancelled)
 --   Characters    gold and items of your characters, net worth over time, your bags (UIWealth.lua)
@@ -24,19 +25,31 @@ local LINES = {
 	{"Income", "income", "What your sales brought, after the auction house's cut."},
 	{"Spent", "spent", "What you paid for auctions you won or bought."},
 	{"Auction house cut", "cut", "What the auction house kept of your sales."},
-	{"Profit", "profit", "Income minus spent."},
+	{"Deposits lost", "lost", function() return UI.DepositsLostTip() end},
+	{"Profit", "profit", "Income minus spent, minus deposits lost on expired or cancelled auctions."},
 	{"Sales", "sales", "Sale mails."},
 	{"Purchases", "buys", "Purchase mails."},
 	{"Auction house time", "ahtime", "How long the auction house window was open (one visit counts at most 6 hours)."},
-	{"Gold per hour", "perhour", "Profit (sales after the cut minus purchases) divided by the hours the auction house " ..
-		"window was open. Only days since XNAH started counting the time are used."},
+	{"Gold per hour", "perhour", "Profit (sales after the cut, minus purchases, minus deposits lost on expired or " ..
+		"cancelled auctions) divided by the hours the auction house window was open. Only days since XNAH started " ..
+		"counting the time are used."},
 }
+-- the hover line about deposits lost (also used by the Your items page): says since when XNAH notes deposits
+function UI.DepositsLostTip()
+	local L = X.Ledger()
+	local from = L.depSince and X.Date(L.depSince, "%b %d") or nil
+	return "The deposits of your auctions that expired or that you cancelled: the auction house keeps the deposit then " ..
+		"(a sale gives it back). Units of a stack that partly sold lose only their share. XNAH notes the deposit when " ..
+		"you put an auction up with the auction house open, so this counts auctions put up " ..
+		(from and ("since " .. from .. ", when it started noting them") or "from the day this version is installed") ..
+		"; older ones and ones whose deposit XNAH could not tell count nothing here."
+end
 local SUMW, LABW, COLW = 340, 112, 74
 local LINE_H = 21
 local WEEKS, DAYS = 12, 30
 local GH = 200                -- height of the graphs row of the overview
 local VIEWS = {
-	{"overview", "Overview", "Profit = your sales after the auction house cut, minus your purchases."},
+	{"overview", "Overview", "Profit = sales after the cut, minus purchases and deposits lost."},
 	{"items", "Best sellers", "What you sold and bought of each item (from the auction house mails)."},
 	{"recent", "Recent", "Every auction house mail XNAH read, newest first."},
 }
@@ -44,7 +57,8 @@ local TILES = {
 	{"Gold today", "How much the gold of all your characters here changed today (from the first time XNAH saw it " ..
 		"today). Next to it: their gold now."},
 	{"Gold this week", "How much the gold of all your characters here changed over the last 7 days."},
-	{"Profit this week", "Your auction house sales of the last 7 days after the cut, minus what you bought there."},
+	{"Profit this week", "Your auction house sales of the last 7 days after the cut, minus what you bought there, minus " ..
+		"deposits lost on expired or cancelled auctions."},
 	{"Profit, 4 weeks", "The same over the last 28 days."},
 	{"Gold per AH hour", "Profit of the last 30 days divided by the hours the auction house window was open."},
 	{"Net worth", "Gold and items of all your characters here (and the account bank), items at their auction house " ..
@@ -116,7 +130,8 @@ addTips(FLIP_COLS, {
 	"What one sale brought, on average, after the auction house cut.",
 	"Sold at minus bought at: what you made on each one. Green: a gain. Red: a loss.",
 	"The profit as a share of what you paid: +50% = you got back what you paid and half of it again.",
-	"The profit of all of them together.",
+	"The profit of all of them together. A flip is a purchase and its sale (the sale gave its deposit back): deposits " ..
+		"lost on expired or cancelled auctions are not taken off here, they count in Profit and Deposits lost.",
 })
 local function sellThrough(r)
 	if not r.sellThrough then return NONE end
@@ -170,10 +185,11 @@ local RECENT_COLS = {
 	end, sort = function(r) return r.what end, desc = false},
 	{"Count", 56, "RIGHT", text = function(r) return X.Num(r.count or 1) end, sort = function(r) return r.count end},
 	{"Money", 120, "RIGHT", text = function(r)
+		if (r.what == "expired" or r.what == "cancelled") and (r.lost or 0) > 0 then return RED .. "-|r" .. M(r.lost) end
 		if not r.money then return NONE end
 		if r.what == "bought" then return RED .. "-|r" .. M(r.money) end
 		return M(r.money)
-	end, sort = function(r) return r.money end},
+	end, sort = function(r) return r.money or (r.lost and -r.lost) end},
 	{"Each", 96, "RIGHT", text = function(r)
 		if not r.money or (r.count or 1) < 2 then return NONE end
 		return M(X.Round(r.money / r.count))
@@ -186,7 +202,8 @@ addTips(RECENT_COLS, {
 	"sold: one of your auctions sold (\"money on the way\": the money mail has not come yet). bought: you won or bought " ..
 		"an auction. expired: it ran out unsold and came back. cancelled: you took it down.",
 	"How many were in it.",
-	"A sale: what it brought after the auction house cut. A purchase (minus): what you paid.",
+	"A sale: what it brought after the auction house cut. A purchase (minus): what you paid. Expired or cancelled " ..
+		"(minus): the deposit you lost on it (when XNAH saw you put the auction up).",
 	"The money of one, when there were 2 or more.",
 	"The character whose mailbox got the mail.",
 })
@@ -199,7 +216,7 @@ local function weekBars(parent, w, h)
 	local bg = f:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
 	bg:SetColorTexture(0, 0, 0, 0.25)
-	local title = K.Label(f, "Profit per week " .. GREY .. "(sales after the cut minus purchases; weeks start on Monday)|r",
+	local title = K.Label(f, "Profit per week " .. GREY .. "(after the cut, purchases and deposits lost; weeks start Monday)|r",
 		"GameFontNormalSmall")
 	title:SetPoint("TOPLEFT", 8, -6)
 	title:SetWidth(w - 16)
@@ -269,6 +286,7 @@ local function weekBars(parent, w, h)
 				GameTooltip:AddLine("Week of " .. X.Date(wk.start * DAY + 43200, "%b %d"))
 				GameTooltip:AddDoubleLine("Income (after the cut)", X.Money(wk.income, true), 0.6, 0.6, 0.6, 1, 1, 1)
 				GameTooltip:AddDoubleLine("Spent", X.Money(wk.spent, true), 0.6, 0.6, 0.6, 1, 1, 1)
+				if (wk.lost or 0) > 0 then GameTooltip:AddDoubleLine("Deposits lost", X.Money(wk.lost, true), 0.6, 0.6, 0.6, 1, 1, 1) end
 				GameTooltip:AddDoubleLine("Profit", signed(wk.profit), 0.6, 0.6, 0.6, 1, 1, 1)
 				GameTooltip:AddDoubleLine("Sales / purchases", wk.sales .. " / " .. wk.buys, 0.6, 0.6, 0.6, 1, 1, 1)
 				GameTooltip:AddDoubleLine("Auction house time", hours(wk.seconds), 0.6, 0.6, 0.6, 1, 1, 1)
@@ -286,7 +304,7 @@ end
 local function buildOverview(v, W, h)
 	local half = math.floor((W - 10) / 2)
 	local dt = K.Label(v, "Income and spent per day " .. GREY .. "(last " .. DAYS .. " days; " .. GREEN .. "income|r" .. GREY ..
-		" after the cut, " .. RED .. "spent|r" .. GREY .. ")|r", "GameFontNormalSmall")
+		" after the cut, " .. RED .. "spent|r" .. GREY .. ", |r|cffff9940deposits lost|r" .. GREY .. ")|r", "GameFontNormalSmall")
 	dt:SetPoint("TOPLEFT", 4, -2)
 	dt:SetWidth(half - 8)
 	dt:SetWordWrap(false)
@@ -349,6 +367,7 @@ local function refreshOverview(v)
 			local text
 			if key == "sales" or key == "buys" then text = X.Num(tot[key])
 			elseif key == "profit" then text = signed(tot.profit)
+			elseif key == "lost" then text = (tot.lost or 0) > 0 and signed(-tot.lost) or M(0)
 			elseif key == "ahtime" then text = hours(gph.seconds)
 			elseif key == "perhour" then text = gph.perHour and signed(gph.perHour) or NONE
 			else text = M(tot[key]) end
@@ -356,17 +375,21 @@ local function refreshOverview(v)
 		end
 	end
 	-- the daily graph: a line for the income and one for the spending (nothing at all: the empty text)
-	local inc, spent, any = {}, {}, false
+	local inc, spent, lost, any, anyLost = {}, {}, {}, false, false
 	for _, d in ipairs(X.LedgerDays(DAYS)) do
 		local t = d.day * DAY + 43200
 		inc[#inc + 1] = {t, d.income}
 		spent[#spent + 1] = {t, d.spent}
+		lost[#lost + 1] = {t, d.lost or 0}
 		if d.income ~= 0 or d.spent ~= 0 then any = true end
+		if (d.lost or 0) ~= 0 then any, anyLost = true, true end
 	end
-	v.days:SetSeries(any and {
+	local series = {
 		{points = inc, color = {0.29, 0.87, 0.5}, width = 2, label = "Income"},
 		{points = spent, color = {0.97, 0.44, 0.44}, width = 2, label = "Spent"},
-	} or {}, {empty = "No sales or purchases in the last " .. DAYS .. " days - open your mailbox after selling or buying"})
+	}
+	if anyLost then series[3] = {points = lost, color = {1, 0.6, 0.25}, width = 1.5, label = "Deposits lost"} end
+	v.days:SetSeries(any and series or {}, {empty = "No sales or purchases in the last " .. DAYS .. " days - open your mailbox after selling or buying"})
 	v.weeks:SetWeeks(X.LedgerWeeks(WEEKS))
 	v.flips:SetRows(X.LedgerFlips(), "No flips yet: an item counts here once you bought it on the auction house and sold " ..
 		"it there later (open your mailbox to read the mails).")
