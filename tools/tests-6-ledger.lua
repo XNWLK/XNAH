@@ -10,7 +10,7 @@ T.scene("ledger: sold, bought, expired and cancelled mails are recorded once", f
 	W.addMail(W.mailWon(2592, 400, 10, "Bob Stone"))
 	W.addMail(W.mailExpired(2770, 5))
 	W.addMail(W.mailCancelled(3576, 2))
-	W.addMail(W.mailExpired(15210, 1, -19))
+	W.addMail(W.mailExpired(15210, 1, 14340))
 	W.addMail({sender = "Ann Lee", subject = "thanks", money = 500}) -- not an auction mail
 	W.openMail()
 	local l = L(X)
@@ -30,7 +30,7 @@ T.scene("ledger: sold, bought, expired and cancelled mails are recorded once", f
 	T.check("cancelled: Tin Bar (the game writes 'canceled')", l.cancelled[1] and l.cancelled[1].key, "3576")
 	T.check("cancelled: count", l.cancelled[1] and l.cancelled[1].count, 2)
 	local sword
-	for _, e in ipairs(l.expired) do if e.key == "15210:-19" then sword = e end end
+	for _, e in ipairs(l.expired) do if e.key == "15210:14340" then sword = e end end
 	T.ok("expired sword: key with its suffix", sword ~= nil)
 	-- the mailbox read again and again, over hours
 	for i = 1, 4 do

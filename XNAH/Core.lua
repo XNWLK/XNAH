@@ -108,6 +108,8 @@ SlashCmdList.XNAH = function(msg)
 	elseif cmd == "debug" then
 		X.S().debug = not X.S().debug
 		X.Print("debug " .. (X.S().debug and "on" or "off"))
+		local split = X.S().debug and X.BonusSplitText and X.BonusSplitText()
+		if split then X.Print("|cff999999" .. split .. "|r") end
 	elseif cmd == "forget" then
 		if X.Confirm then
 			X.Confirm("Delete all price data of " .. (X.realmKey or "this realm") .. "?", function()

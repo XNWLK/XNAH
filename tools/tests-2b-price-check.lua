@@ -4,7 +4,7 @@
 local function stacks()
 	W.list(2589, 50, 20, 3, "Ann")      -- 3 stacks of 20 Linen Cloth at 50c each
 	W.list(2589, 60, 5, 2, "Bob")
-	W.list(15210, 50000, 1, 1, "Cid", -19)
+	W.list(15210, 50000, 1, 1, "Cid", 14340)
 end
 
 T.scene("price check: full scan gives the price of ONE - found and fixed", function()
@@ -22,7 +22,7 @@ T.scene("price check: full scan gives the price of ONE - found and fixed", funct
 	W.advance(16 * 60)
 	T.ok("second full scan finished", T.fullScan(X))
 	T.check("after the check: Linen right", X.Items()["2589"].cur.min, 50)
-	T.check("single items stay right", X.Items()["15210:-19"].cur.min, 50000)
+	T.check("single items stay right", X.Items()["15210:14340"].cur.min, 50000)
 end)
 
 T.scene("price check: full scan gives the price of the stack - stays", function()
@@ -39,7 +39,7 @@ end)
 
 T.scene("price check: no answer without a recent full scan or without stacks", function()
 	local X = W.start()
-	W.list(15210, 50000, 1, 1, "Cid", -19)
+	W.list(15210, 50000, 1, 1, "Cid", 14340)
 	W.list(2589, 50, 1, 4, "Ann") -- Linen only as single units: both readings are the same
 	W.openAH()
 	T.ok("full scan finished", T.fullScan(X))

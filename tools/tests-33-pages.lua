@@ -437,7 +437,7 @@ T.scene("pages: item groups", function()
 	W.items[118].class, W.items[118].subClass, W.items[118].subType = 0, 1, "Potion"
 	local c, s, name, sub = X.ItemGroup("2589")
 	T.check("cloth: trade goods", tostring(c) .. "/" .. tostring(s) .. " " .. name .. " " .. tostring(sub), "7/0 Trade Goods Cloth")
-	c, s, name = X.ItemGroup("15210:-19")
+	c, s, name = X.ItemGroup("15210:14340")
 	T.check("a sword with a suffix: armor (the world's guess for gear)", tostring(c) .. " " .. name, "4 Armor")
 	c, s, name, sub = X.ItemGroup("118")
 	T.check("a potion: consumables", tostring(c) .. "/" .. tostring(s) .. " " .. name .. " " .. tostring(sub), "0/1 Consumables Potion")

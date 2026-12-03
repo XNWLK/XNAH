@@ -111,12 +111,12 @@ end
 local function setup()
 	local X = W.start()
 	history(X, "2589", 50, 40, "Linen Cloth")
-	history(X, "15210:-19", 50000, 60000, "Raider Shortsword of the Bear")
+	history(X, "15210:14340", 50000, 60000, "Raider Shortsword of Shadow Wrath")
 	X.SaleRate = function(key) if key == "2589" then return 3.5, 48 end return nil end
-	for _, key in ipairs({"2589", "15210:-19"}) do X.SetWatched(key, true) end
+	for _, key in ipairs({"2589", "15210:14340"}) do X.SetWatched(key, true) end
 	-- what the auction house has (the stand-in server answers the searches from this)
 	W.list(2589, 40, 20, 3)
-	W.list(15210, 60000, 1, 1, nil, -19)
+	W.list(15210, 60000, 1, 1, nil, 14340)
 	W.ahWindow()
 	return X, W.ahFrame
 end
@@ -214,7 +214,7 @@ T.scene("taint: the double-click calls none of the game's window or window manag
 	local X, f = setup()
 	W.openAH()
 	W.advance(0.5)
-	W.ahRows("browse", {W.ahBrowseResult(2589, 40, 300), W.ahBrowseResult(15210, 60000, 1, -19)})
+	W.ahRows("browse", {W.ahBrowseResult(2589, 40, 300), W.ahBrowseResult(15210, 60000, 1, 14340)})
 	X.UI.Open("items")
 	W.advance(0.3)
 	local called = forbid(f)
@@ -225,11 +225,11 @@ T.scene("taint: the double-click calls none of the game's window or window manag
 	T.check("the search sent to the server", (W.browseQueries[1] or {}).searchString, "Linen Cloth")
 	T.check("the game's own list filled itself from the answer", #W.ahLists.browse.ScrollBox.frames, 1)
 	-- the double-click on the tracked list
-	local row = rowOf(X, "15210:-19")
+	local row = rowOf(X, "15210:14340")
 	if row then row:DoubleClick("LeftButton") end
-	T.check("double-click: its name in the search box", f.SearchBar.SearchBox.text, "Raider Shortsword of the Bear")
+	T.check("double-click: its name in the search box", f.SearchBar.SearchBox.text, "Raider Shortsword of Shadow Wrath")
 	W.advance(0.5)
-	T.check("double-click: searched", (W.browseQueries[#W.browseQueries] or {}).searchString, "Raider Shortsword of the Bear")
+	T.check("double-click: searched", (W.browseQueries[#W.browseQueries] or {}).searchString, "Raider Shortsword of Shadow Wrath")
 	-- the right-click menu entry
 	X.UI.ItemMenu(X.UI.Frame(), "2589")
 	local menu
@@ -250,7 +250,7 @@ T.scene("taint: the double-click calls none of the game's window or window manag
 	X.Fire("XNAH_PRICES")
 	W.advance(1)
 	W.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
-	W.fire("ITEM_SEARCH_RESULTS_UPDATED", {itemID = 15210, itemLevel = 0, itemSuffix = -19, battlePetSpeciesID = 0})
+	W.fire("ITEM_SEARCH_RESULTS_UPDATED", {itemID = 15210, itemLevel = 0, itemSuffix = 14340, battlePetSpeciesID = 0})
 	W.advance(1)
 	T.check("none of the game's functions called, nothing of its frames shown, hidden or moved", table.concat(called, ", "), "")
 	T.check("no buying, posting or cancelling", #W.restrictedCalls, 0)
@@ -292,8 +292,8 @@ end)
 
 T.scene("taint: no keys written onto the game's frames or tables, nothing it reads on open / close changed", function()
 	local X, f = setup()
-	W.ahRows("browse", {W.ahBrowseResult(2589, 40, 300), W.ahBrowseResult(15210, 60000, 1, -19)})
-	W.ahRows("item", {{itemKey = {itemID = 15210, itemLevel = 0, itemSuffix = -19, battlePetSpeciesID = 0}, buyoutAmount = 45000,
+	W.ahRows("browse", {W.ahBrowseResult(2589, 40, 300), W.ahBrowseResult(15210, 60000, 1, 14340)})
+	W.ahRows("item", {{itemKey = {itemID = 15210, itemLevel = 0, itemSuffix = 14340, battlePetSpeciesID = 0}, buyoutAmount = 45000,
 		quantity = 1, auctionID = 1}})
 	W.ahRows("commodity", {{itemID = 2589, unitPrice = 45, quantity = 20, auctionID = 1}})
 	local watched = gameTables(f)
@@ -319,11 +319,11 @@ T.scene("taint: no keys written onto the game's frames or tables, nothing it rea
 	W.advance(0.3)
 	W.ahClickRow(1)
 	f:SetDisplayMode(W.env.AuctionHouseFrameDisplayMode.Buy)
-	W.ahRows("browse", {W.ahBrowseResult(2589, 40, 300), W.ahBrowseResult(15210, 60000, 1, -19)})
+	W.ahRows("browse", {W.ahBrowseResult(2589, 40, 300), W.ahBrowseResult(15210, 60000, 1, 14340)})
 	local mode = f.displayMode
 	X.ShowOnAuctionHouse("2589")
 	W.advance(0.5)
-	X.ShowOnAuctionHouse("15210:-19")
+	X.ShowOnAuctionHouse("15210:14340")
 	W.advance(0.5)
 	T.check("two searches sent", #W.browseQueries, 2)
 	T.ok("the window's view: the game's own, untouched", rawequal(f.displayMode, mode))
@@ -385,7 +385,7 @@ T.scene("taint: the search writes nothing into the game's saved filters or sort 
 	W.advance(0.3)
 	X.ShowOnAuctionHouse("2589")
 	W.advance(0.5)
-	local row = rowOf(X, "15210:-19")
+	local row = rowOf(X, "15210:14340")
 	if row then row:DoubleClick("LeftButton") end
 	W.advance(1)
 	T.check("two searches sent", #W.browseQueries, 2)

@@ -2,7 +2,7 @@
 
 T.scene("quality: a wrong saved quality is corrected by the game", function()
 	local X = W.start()
-	W.list(15210, 50000, 1, 1, "Cid", -19)
+	W.list(15210, 50000, 1, 1, "Cid", 14340)
 	W.list(15210, 40000, 1, 1, "Dan")
 	W.openAH()
 	T.ok("full scan finished", T.fullScan(X))
@@ -10,14 +10,14 @@ T.scene("quality: a wrong saved quality is corrected by the game", function()
 	T.ok("the test item is not white", q and q >= 2, q)
 	-- as Xn saw: saved as white (the full scan gave a wrong quality while the item was not loaded)
 	X.Items()["15210"].q = 1
-	X.Items()["15210:-19"].q = 1
+	X.Items()["15210:14340"].q = 1
 	X.qualityOK = {}
 	local _, got = X.ItemName("15210")
 	T.check("asking for the name fixes the quality", got, q)
 	X.qualityOK = {}
-	X.Items()["15210:-19"].q = 1
+	X.Items()["15210:14340"].q = 1
 	X.NameLoaded(15210)
-	T.check("the random-bonus key is fixed too", X.Items()["15210:-19"].q, q)
+	T.check("the random-bonus key is fixed too", X.Items()["15210:14340"].q, q)
 	T.check("quality from a link colour (epic)", X.QualityFromLink("|cffa335ee|Hitem:1::::|h[x]|h|r"), 4)
 	T.check("no link, no quality", X.QualityFromLink(nil), nil)
 end)

@@ -114,9 +114,21 @@ local function keyFor(link, name)
 		end
 	end
 	key = byName[name:lower()]
+	-- gear with a random bonus (a sale mail gives only the name): an "of ... Wrath" / "of ... Protection" bonus has its
+	-- own record ("id:family"), every other bonus goes to the plain item, whose record has the base name
+	local family = X.BonusOfName(name)
+	local base = name:match("^(.+) of ")
+	if not key and base then
+		local k = byName[base:lower()]
+		if k and X.IsGear(X.KeyID(k)) then key = tostring(X.KeyID(k)) end
+	end
 	if not key and C_Item and C_Item.GetItemInfo then
 		local _, glink = X.Try(C_Item.GetItemInfo, name)
 		key = glink and X.KeyFromLink(glink) or nil
+	end
+	if key and family then
+		local id = X.KeyID(key)
+		if X.IsGear(id) and X.BaseName(id) ~= name then key = id .. ":" .. family end
 	end
 	if key then nameCache[name] = key end
 	return key

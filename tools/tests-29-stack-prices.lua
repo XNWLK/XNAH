@@ -163,7 +163,7 @@ T.scene("stack prices: the purchase engine - commodities, an auction, all under 
 	history(X, "2589", 100)
 	W.list(2589, 50, 10, 2, "Ann")       -- 20 at 50c
 	W.list(2589, 90, 10, 1, "Bob")       -- over the max
-	W.list(15210, 50000, 1, 1, "Cid", -19)
+	W.list(15210, 50000, 1, 1, "Cid", 14340)
 	X.BuyStart("2589", 4, 60, "test", "a")
 	T.check("closed: nothing to buy", X.buy.state, "none")
 	T.check("closed: a buy step does nothing", X.BuyClick(), false)
@@ -185,7 +185,7 @@ T.scene("stack prices: the purchase engine - commodities, an auction, all under 
 	T.check("bought 4", X.buy.bought, 4)
 	T.check("one call per click", calls(), "StartCommoditiesPurchase,ConfirmCommoditiesPurchase")
 	-- an item that is not a commodity: one click buys one auction
-	X.BuyStart("15210:-19", 1, 60000, "test", "sword")
+	X.BuyStart("15210:14340", 1, 60000, "test", "sword")
 	T.check("sword: ready", waitBuy(X), "ready")
 	T.check("sword: label", (X.BuyButton()), "Buy 1 for " .. X.MoneyPlain(50000))
 	press(X.BuyClick)

@@ -83,7 +83,12 @@ function T.count(t) local n = 0 for _ in pairs(t or {}) do n = n + 1 end return 
 -- the distinct item keys listed on the auction house right now
 function T.ahKeys()
 	local set = {}
-	for _, a in ipairs(W.ah) do if a.buyout and a.buyout > 0 then set[W.keyStr(a.itemID, a.suffix)] = true end end
+	-- (only Wrath / Protection bonuses, 14320-14324 and 14335-14340, have a key of their own; every other bonus = the plain item)
+	for _, a in ipairs(W.ah) do
+		local s = a.suffix
+		local own = s and ((s >= 14320 and s <= 14324) or (s >= 14335 and s <= 14340))
+		if a.buyout and a.buyout > 0 then set[own and W.keyStr(a.itemID, s) or tostring(a.itemID)] = true end
+	end
 	return set
 end
 -- lowest price of one of an item on the auction house right now

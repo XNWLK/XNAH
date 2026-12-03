@@ -143,7 +143,9 @@ end
 -- nocommodity = true (it stacks, but is sold like gear: one auction per stack, a price of one per auction row), icon,
 -- uncached = true (details not loaded until asked), never = true (never loads), qualityLater = true (with uncached:
 -- C_Item.GetItemQualityByID gives nothing until it is loaded), class / subClass / subType (C_Item.GetItemInfoInstant)}
-W.SUFFIXES = {[-5] = "of the Monkey", [-11] = "of the Eagle", [-19] = "of the Bear", [-23] = "of the Owl", [-31] = "of the Tiger"}
+-- (14340 = Forever's "of Shadow Wrath": one of the bonuses with a record of its own, tests-51; the others go to the plain item)
+W.SUFFIXES = {[-5] = "of the Monkey", [-11] = "of the Eagle", [-19] = "of the Bear", [-23] = "of the Owl", [-31] = "of the Tiger",
+	[14340] = "of Shadow Wrath"}
 local QHEX = {[0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000"}
 function W.itemName(id, suffix)
 	local it = W.items[id]
