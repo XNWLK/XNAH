@@ -233,6 +233,7 @@ function W.reset()
 	W.mouseFocus = nil
 	W.focus = nil
 	W.saved = nil
+	W.reloadAsked, W.reloadInClick = nil, nil
 	W.env = nil
 	W.X = nil
 	-- extensions (tools/world-*.lua) reset their own state here
@@ -825,6 +826,12 @@ local function makeEnv()
 	env.C_AddOns = {GetAddOnMetadata = function(a, k) if k == "Version" then return "0.1.0" end if k == "Title" then return "XNAH" end end,
 		IsAddOnLoaded = function(a) return a == W.ADDON end}
 	env.GetRealmName = function() return W.realm end
+	-- /reload asked for: only noted (W.reloadAsked, W.reloadInClick = it came from a click); the scene then does
+	-- W.reload(), which writes the saved data out and logs in again as the game does
+	env.ReloadUI = function()
+		W.reloadAsked = (W.reloadAsked or 0) + 1
+		W.reloadInClick = W.hardware == true
+	end
 	env.GetNormalizedRealmName = function() return (W.realm:gsub("%s", "")) end
 	env.UnitFactionGroup = function(u) if u == "player" then return W.faction, W.faction end end
 	env.UnitName = function(u)
@@ -1018,7 +1025,7 @@ local function makeEnv()
 end
 
 -- loads the addon (as the game does on login): the files in .toc order, then ADDON_LOADED, PLAYER_LOGIN
-function W.login(saved)
+function W.login(saved, reloading)
 	W.frames, W.events, W.timers, W.tooltipHooks, W.updFrames = {}, {}, {}, {}, {}
 	W.gen = (W.gen or 0) + 1
 	W.focus, W.mouseFocus = nil, nil
@@ -1039,14 +1046,15 @@ function W.login(saved)
 	end
 	W.fire("ADDON_LOADED", W.ADDON)
 	W.fire("PLAYER_LOGIN")
-	W.fire("PLAYER_ENTERING_WORLD", true, false)
+	-- the game's flags: isInitialLogin (a fresh start), isReloadingUi (a /reload)
+	W.fire("PLAYER_ENTERING_WORLD", not reloading, reloading == true)
 	return X
 end
 -- /reload: the saved data is written out as text and read back; everything else starts over
 function W.reload()
 	if W.ahOpen then W.ahOpen = false end
 	W.saved = W.saveText(W.env.XNAHDB)
-	return W.login(W.saved)
+	return W.login(W.saved, true)
 end
 -- size in bytes of the saved file right now
 function W.savedSize() return #W.saveText(W.env.XNAHDB) end

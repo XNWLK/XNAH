@@ -52,5 +52,6 @@ UITrendsChanges.lua
 UIScan.lua
 DataTools.lua
 UIData.lua
+Backup.lua
 AHPanel.lua
 Quick.lua

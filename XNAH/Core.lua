@@ -61,6 +61,8 @@ local HELP = {
 	"/xnah <item name or link> - show that item",
 	"/xnah settings - the settings",
 	"/xnah data - your data: how big it is, slim it down, copy it into a spreadsheet",
+	"/xnah save - save all of XNAH's data to its file now (asks first, then reloads) to back it up or copy it",
+	"/xnah load - how to load a saved XNAH file (a backup, or from another computer)",
 	"/xnah raw [n] - print the first n auctions of the last full scan as the game gives them (to check prices)",
 	"/xnah perf - what XNAH is doing and how much memory it uses",
 	"/xnah size 120 - window size in % (60 to 160; 100 = normal)",
@@ -83,6 +85,10 @@ SlashCmdList.XNAH = function(msg)
 		X.UI.Open("scan")
 	elseif cmd == "data" then
 		if X.UI.OpenData then X.UI.OpenData() end
+	elseif cmd == "save" or cmd == "load" then
+		local fn = cmd == "save" and X.UI.DataAskSave or X.UI.ShowBackupLoad
+		if fn and X.BackupSaveNow then fn()
+		else X.Print("Backup.lua is not loaded: quit the game fully and start it again (a /reload does not load new files)") end
 	elseif cmd == "raw" then
 		X.RawDump(tonumber(rest) or 5)
 	elseif cmd == "size" then

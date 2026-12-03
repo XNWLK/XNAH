@@ -1,11 +1,13 @@
 -- The "Your data" window (Settings: the "Your data" button, or /xnah data): data health on the left (how old the
 -- scans are, how much is kept, the size of each part of the saved data, the items with the most data, items not seen
 -- for a long time, Slim down with a yes / no step inside the window) and exports on the right (text to copy into a
--- spreadsheet). The numbers and the work are in DataTools.lua; this file only shows them.
+-- spreadsheet), and below both the Back up line (Save data with its yes / no step inside the window, Load data; the
+-- stamp, the reload and the windows after it are in Backup.lua). The numbers and the work are in DataTools.lua; this
+-- file only shows them.
 local ADDON, X = ...
 local K, UI = X.K, X.UI
 
-local FW, FH = 1000, 640          -- the window
+local FW, FH = 1000, 700          -- the window (the Back up line at the bottom)
 local PW, PH = 480, 572           -- each half
 local LEFT, RIGHT = 10, 510       -- x of the halves
 local BOX_W, BOX_H = 470, 326     -- the copy box
@@ -359,6 +361,62 @@ local function buildExport(p)
 	K.Tooltip(again, "Make it again", "Makes the text again with the numbers of now.")
 end
 
+-- [[ back up ]] Save data (asks inside the window, then reloads: Backup.lua) and Load data (the steps)
+local function backupLast()
+	local when = X.BackupWhen and X.BackupWhen()
+	return when and ("Last saved with Save data: " .. when) or grey("Not saved with Save data yet.")
+end
+-- state "idle" (the two buttons) or "ask" (the question with Yes / Cancel); text = a line in place of the last save
+function D.ShowBackup(state, text)
+	if not D.save then return end
+	D.backupState = state
+	D.save:SetShown(state ~= "ask")
+	D.load:SetShown(state ~= "ask")
+	D.saveYes:SetShown(state == "ask")
+	D.saveNo:SetShown(state == "ask")
+	if state == "ask" then
+		D.backupText:SetText(ORANGE .. "Save now? This reloads your interface so the game writes XNAH's data to its file.|r")
+	else
+		D.backupText:SetText(text or backupLast())
+	end
+end
+-- the question (the Save data button, or /xnah save)
+function D.AskSave()
+	local why = X.BackupBlocked and X.BackupBlocked()
+	if not why and D.slimState == "busy" then why = "Slim down is running: save when it is done." end
+	if why then D.ShowBackup("idle", ORANGE .. why .. "|r") return end
+	D.ShowBackup("ask")
+end
+local function buildBackup(p)
+	local title = K.Label(p, "Back up", "GameFontNormal")
+	title:SetPoint("TOPLEFT", 10, -8)
+	local help = K.Label(p, grey("Save data puts everything XNAH keeps into one file you can copy: a backup, or to " ..
+		"carry on on another computer. Load data shows how to put such a file in place."))
+	help:SetPoint("LEFT", title, "RIGHT", 12, 0)
+	help:SetWidth(FW - 20 - 90)
+	help:SetWordWrap(false)
+	D.save = K.Button(p, "Save data ...", 120, 22, function() D.AskSave() end)
+	D.save:SetPoint("TOPLEFT", 10, -28)
+	K.Tooltip(D.save, "Save data", "Writes all of XNAH's data to its file now (the game writes it only at a reload or " ..
+		"logout), then shows where the file is. Asks first.")
+	D.load = K.Button(p, "Load data ...", 120, 22, function() if UI.ShowBackupLoad then UI.ShowBackupLoad() end end)
+	D.load:SetPoint("LEFT", D.save, "RIGHT", 6, 0)
+	K.Tooltip(D.load, "Load data", "How to put a saved XNAH file in place, so XNAH has exactly the data in it.")
+	-- in the place of the two buttons while asking; the reload only ever from this click
+	D.saveYes = K.Button(p, "Yes, save now", 120, 22, function()
+		D.ShowBackup("idle")
+		if not X.BackupSaveNow() then D.AskSave() end
+	end)
+	D.saveYes:SetPoint("TOPLEFT", 10, -28)
+	D.saveNo = K.Button(p, "Cancel", 120, 22, function() D.ShowBackup("idle") end)
+	D.saveNo:SetPoint("LEFT", D.saveYes, "RIGHT", 6, 0)
+	D.backupText = K.Label(p, "")
+	D.backupText:SetPoint("LEFT", D.save, "RIGHT", 138, 0)
+	D.backupText:SetWidth(FW - 20 - 280)
+	D.backupText:SetWordWrap(false)
+	D.ShowBackup("idle")
+end
+
 -- [[ the window ]]
 local function build()
 	frame = K.Panel(UIParent, FW, FH, K.colors.bg)
@@ -385,8 +443,12 @@ local function build()
 	local right = K.Panel(frame, PW, PH, {0, 0, 0, 0.25})
 	right:SetPoint("TOPLEFT", RIGHT, -58)
 	D.left, D.right = left, right
+	local bottom = K.Panel(frame, FW - 20, 58, {0, 0, 0, 0.25})
+	bottom:SetPoint("TOPLEFT", LEFT, -58 - PH - 6)
+	D.bottom = bottom
 	buildHealth(left)
 	buildExport(right)
+	buildBackup(bottom)
 	-- the progress of the health walk and of a slim down, a few times a second while one runs
 	local acc = 0
 	frame:SetScript("OnUpdate", function(_, elapsed)
@@ -408,6 +470,7 @@ local function build()
 		if res and X.Now() - res.t > 60 then X.DataHealth(true) end
 		D.RefreshHealth()
 		D.MakeExport()
+		D.ShowBackup("idle")
 	end)
 	frame:SetScript("OnHide", function() K.CloseMenu() if D.box then D.box.edit:ClearFocus() end end)
 	frame:Hide()
@@ -426,6 +489,12 @@ end
 function UI.ToggleData()
 	if frame and frame:IsShown() then frame:Hide() return end
 	UI.OpenData()
+end
+-- Save data from /xnah save: the window with the question in it
+function UI.DataAskSave()
+	UI.OpenData()
+	D.AskSave()
+	return frame
 end
 UI.DataFrame = function() return frame end
 UI.DataParts = D

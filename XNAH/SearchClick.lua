@@ -160,7 +160,7 @@ local function visible(fr) return isTable(fr) and fr.IsVisible and X.Try(fr.IsVi
 -- dialogs and the game's pop-up boxes must keep their clicks. XNAH's menu and small dialogs: while open at all; the
 -- Your data window and the game's boxes: while the mouse is on them. Only read (IsShown / IsMouseOver).
 local OWN_OPEN = {"XNAHDialog", "XNAHDialog2", "XNAHConfirm"}
-local OVER_IT = {"XNAHDataFrame", "StaticPopup1", "StaticPopup2", "StaticPopup3", "StaticPopup4", "GameMenuFrame"}
+local OVER_IT = {"XNAHDataFrame", "XNAHBackupFrame", "StaticPopup1", "StaticPopup2", "StaticPopup3", "StaticPopup4", "GameMenuFrame"}
 local function covered()
 	local K = X.K
 	if K and K.MenuShown and K.MenuShown() then return "XNAH's menu is open" end
