@@ -1,5 +1,48 @@
 # Changelog
 
+## v0.15.0
+
+Trends leaves out the items that only make noise, gear "of ... Wrath" and "of ... Protection" gets prices of its own, and the new Save data / Load data puts all of XNAH's data into one file you can copy.
+
+Trends:
+
+- The Market index, Item groups and What changed now leave out grey items, white weapons and armour, and green
+  weapons and armour, except green gear "of ... Wrath" and "of ... Protection". White and green trade goods, cloth,
+  ore, herbs, leather, potions, recipes and everything blue and better stay in.
+- Each of those pages says how many items were left out. An item the game has not loaded yet is kept until its
+  quality is known. The Auction house size page is unchanged.
+- New setting "Trends: leave out grey items, white gear and green gear except Wrath and Protection", on at first.
+  Untick it to see every item again.
+
+Gear with random bonuses:
+
+- Only "of ... Wrath" and "of ... Protection" items get prices of their own, everywhere: the full scan, the auction
+  house's lists and searches, mails and sales, your bags, tooltips and Alt-click. Every other bonus (of the Bear, of
+  the Bandit ...) is counted with the plain item, which now shows the item's own name instead of one bonus's name.
+- Before, the full scan mixed all bonuses of an item into one price, under the name of one random bonus.
+- Buy cheapest now and the live prices now work for a Wrath or Protection item. A search of one bonus now files its
+  prices under that bonus.
+- Items that showed up without a name get it once the game sends it.
+- A one-time cleanup of your saved data at login: the short-lived records of the other bonuses are removed (anything
+  that pointed at them, such as tracked items or your sales, now points at the plain item), plain items get their real
+  name back, and Wrath and Protection items without a name get one. That can take a few logins while the game loads
+  the names. /xnah debug shows what was done.
+- Old price history of an item whose bonuses were mixed stays mixed: it can't be split afterwards.
+
+Save data / Load data:
+
+- New Save data and Load data buttons at the bottom of the Your data window, also /xnah save and /xnah load.
+- Save data asks first, then reloads the game's interface so the game writes all of XNAH's data to its file. A window
+  then shows where the file is, with a line you can copy:
+  `World of Warcraft\_forever_\WTF\Account\<your account name>\SavedVariables\XNAH.lua`
+- Load data shows step by step how to put a saved file in place with the game closed, so XNAH has exactly the data in
+  that file: to go back to a backup, or to carry on on another computer.
+- The first start with a file copied right after Save data says which data was loaded. The Your data window shows when
+  you last saved.
+- Not in the file: key bindings.
+
+- The new file needs a full game restart after updating, not just /reload.
+
 ## v0.14.0
 
 Your profit now takes off the deposits you lose when an auction of yours expires or you cancel it.
