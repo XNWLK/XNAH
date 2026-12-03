@@ -51,14 +51,16 @@ end
 local WHITE = {1, 1, 1}
 local MAX_CHIPS = 14
 local TILES = {
-	{"Market index", "Where prices stand against the start of the period: 100 = the same, 105 = the typical item costs " ..
-		"5% more, 95 = 5% less. The 10% most extreme price changes at each end are left out, so a few odd items cannot swing it."},
+	{"Market index", function() return "Where prices stand against the start of the period: 100 = the same, 105 = the " ..
+		"typical item costs 5% more, 95 = 5% less. The 10% most extreme price changes at each end are left out, so a few " ..
+		"odd items cannot swing it." .. X.TrendsFilterNote() end},
 	{"Change, 7 days", "How much the typical item's price went up or down in the last 7 days."},
 	{"Change, 30 days", "How much the typical item's price went up or down in the last 30 days."},
 	{"Items rising", "The share of the items in the basket that cost more now than at the start of the period. Next to " ..
 		"it: the share that cost less."},
-	{"Items in the basket", "How many items the index is made of: items with a price near the start of the period and " ..
-		"enough days of prices in it (setting: days of history needed). Next to it: every item XNAH knows."},
+	{"Items in the basket", function() return "How many items the index is made of: items with a price near the start of " ..
+		"the period and enough days of prices in it (setting: days of history needed). Next to it: every item XNAH knows" ..
+		(X.TrendsFilterOn() and " (not counting the ones left out)." or ".") .. X.TrendsFilterNote() end},
 }
 
 local function rangeIndex()
@@ -185,7 +187,9 @@ refresh = function(page)
 			" days of prices in this period - one full scan a day is enough."})
 	local since = X.Date(idx.start * 86400 + 43200, "%b %d")
 	page.foot:SetText("From " .. since .. (idx.start > X.Day() - idx.P and " (the oldest prices XNAH has)" or "") ..
-		".  A group line needs at least 3 items of the group in the basket." .. (busy and ("   " .. (progress or "")) or ""))
+		".  A group line needs at least 3 items of the group in the basket." ..
+		(X.TrendsLeftText(res.left) ~= "" and ("  " .. X.TrendsLeftText(res.left) .. ".") or "") ..
+		(busy and ("   " .. (progress or "")) or ""))
 	return X.Num(idx.basket) .. " items in the basket"
 end
 

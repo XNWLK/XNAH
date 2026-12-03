@@ -34,7 +34,7 @@ local COLUMNS = {
 local TIPS = {
 	"The game's item groups, and under each its subgroups (for trade goods: Cloth, Herb, Metal & Stone ...). Click one " ..
 		"to see its price line and its biggest movers on the right.",
-	"How many different items of this group XNAH knows (listed now or not).",
+	function() return "How many different items of this group XNAH knows (listed now or not)." .. X.TrendsFilterNote(" ") end,
 	"How many units of this group are listed on the auction house now (at the last scan).",
 	"Roughly how much gold is listed in this group now: the units listed times each item's market value.",
 	"How the group's prices moved in the last 7 days: its own market index (the typical item's price change).",
@@ -212,8 +212,9 @@ refresh = function(page)
 	page.fallers:SetRows(down, "No item of this group fell in this time.")
 	local n = 0
 	for _, r in ipairs(rows) do if not r.top then n = n + 1 end end
-	page.foot:SetText(GREY .. "Click a group: its price line and its biggest movers on the right.|r" ..
-		(busy and ("   " .. (progress or "")) or ""))
+	local left = X.TrendsLeftText(res.left)
+	page.foot:SetText(GREY .. "Click a group: its price line and its biggest movers on the right." ..
+		(left ~= "" and ("  " .. left .. ".") or "") .. "|r" .. (busy and ("   " .. (progress or "")) or ""))
 	return X.Num(n) .. " groups"
 end
 

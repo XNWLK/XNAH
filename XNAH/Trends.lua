@@ -14,6 +14,14 @@
 --   the item's typical price (X.CrazyPrice) is skipped; ratios are held between 0.2 and 5.
 --   When the history is younger than the period, the period starts at the oldest day XNAH has.
 --   Lines per item group (X.ItemGroup): the same, only for the items of that group (at least 3 items).
+-- [[ the smart filter ]] (setting trendsFilter, on by default; X.TrendsLeaveOut is the one rule, every page uses it)
+--   Left out of every Trends page that works per item (Market index, Item groups, What changed): grey items; white
+--   weapons and armour; green weapons and armour except the "of ... Wrath" and "of ... Protection" ones (of Shadow
+--   Wrath, of Fire Protection ...). Everything else stays: white and green trade goods, cloth, herbs, potions, recipes,
+--   blue and better. (The Auction house size page counts whole full scans, which cannot be split per item.)
+--   An item whose quality the game has not confirmed yet goes by the quality its link showed at the scan; with no
+--   quality at all it is kept (nothing is left out on a guess) and the game is asked for it. When such an item's quality
+--   comes in different, the pages are worked out again once (5 seconds after the last one came in, not for each item).
 -- Group keys: "Trade Goods" = a whole group; "Trade Goods/Cloth" = a subgroup; "Armor/" = the items of a group that
 -- have no subgroup (only used inside).
 --
@@ -34,6 +42,12 @@
 --   X.TrendsChangesBuilder(from, now) / X.TrendsChangesRun(from, now, items) / X.TrendsChanges(kind, from) -> lists
 --     {risers, fallers, soldOut, flooded, new, back, from, first (oldest time seen), seen (items seen since from)}
 --   X.TrendsSize(scans) -> the size of the auction house over time (from full scans) and a weekday / hour pattern
+--   X.TrendsLeaveOut(key, it) -> nil (kept) or why: "grey", "white gear", "green gear" (the rule, setting not looked at)
+--   X.TrendsKeep(key, it) -> true when the Trends pages use the item (always with the setting off)
+--   X.TrendsFilterOn(); X.TrendsFilterChanged() (the setting changed: the pages are worked out again);
+--   X.TrendsLeftText(left) -> "1,234 grey items and white / green gear left out" or ""
+--   X.TrendsFilterNote(sep) -> sep .. the filter's sentence for hovers, or "" with the setting off
+--   results: B.result.left / C.left = items left out by the filter, .leftBy = {[why] = items}
 local ADDON, X = ...
 
 local DAY = 86400
@@ -45,6 +59,13 @@ local CHANGE_MIN = 0.10 -- a riser / faller moved at least 10%
 local FLOOD_UNITS = 10  -- flooded: at least twice as many listed and this many more
 
 X.TRENDS_PERIODS = {7, 30, 90, 365}
+-- the line hovers add while the smart filter is on (sep goes before it: "\n" or " ")
+local FILTER_NOTE = "Grey items, white weapons and armour, and green weapons and armour (except \"of ... Wrath\" and " ..
+	"\"of ... Protection\" items) are left out (setting in Settings)."
+function X.TrendsFilterNote(sep)
+	if X.S().trendsFilter == false then return "" end
+	return (sep or "\n") .. FILTER_NOTE
+end
 
 -- [[ groups ]]
 function X.TrendsGroupKeys(key)
@@ -111,7 +132,8 @@ function X.TrendsBuilder(opts)
 	local today = opts.today or X.Day()
 	local now = opts.now or X.Now()
 	local minS = opts.minSamples or (X.S().minSamples or 3)
-	local B = {today = today, periods = {}, sums = opts.groups and {} or nil}
+	local filterOn = X.TrendsFilterOn()
+	local B = {today = today, periods = {}, sums = opts.groups and {} or nil, left = 0, leftBy = {}}
 	local longest = 0
 	for _, P in ipairs(opts.periods or {}) do
 		B.periods[#B.periods + 1] = {P = P, step = P <= 30 and 1 or (P <= 90 and 2 or 7)}
@@ -208,6 +230,13 @@ function X.TrendsBuilder(opts)
 	-- phase 2: one item
 	function B.add(key, it)
 		if not it then return end
+		if filterOn then
+			local why = X.TrendsLeaveOut(key, it)
+			if why then
+				B.left, B.leftBy[why] = B.left + 1, (B.leftBy[why] or 0) + 1
+				return
+			end
+		end
 		local g, leaf = X.TrendsGroupKeys(key)
 		local pts
 		if B.sums then
@@ -303,7 +332,7 @@ function X.TrendsBuilder(opts)
 				if s.seen7 > 0 and s.then7 > 0 then s.supply = (s.now7 / s.then7 - 1) * 100 end
 			end
 		end
-		B.result = {index = index, groups = B.sums, today = today, first = B.first}
+		B.result = {index = index, groups = B.sums, today = today, first = B.first, left = B.left, leftBy = B.leftBy}
 	end
 	return B
 end
@@ -323,6 +352,86 @@ end
 local version = 0
 -- (item names coming in from the game change no number here: kind "names")
 X.On("XNAH_PRICES", function(kind) if kind ~= "names" then version = version + 1 end end)
+
+-- [[ the smart filter ]] (see the top of this file)
+X.Default("trendsFilter", true)
+local GEAR = {[2] = true, [4] = true} -- the game's item classes Weapon (Enum.ItemClass.Weapon) and Armor
+-- Forever's random bonus numbers (the "suffix" of an "id:suffix" key) of the Wrath and Protection bonuses, read from
+-- real saved prices 2026-12-03 (every saved name with one of these numbers ended with its bonus): only used for an item
+-- saved without the bonus in its name ("Mercurial Cloak", or no name yet)
+local KEEP_SUFFIX = {
+	[14320] = true, [14321] = true, [14322] = true, [14323] = true, [14324] = true, -- of Arcane / Fire / Frost / Nature / Shadow Protection
+	[14335] = true, [14336] = true, [14337] = true, [14338] = true, [14339] = true, [14340] = true, -- of Arcane / Fiery / Frozen / Holy / Nature's / Shadow Wrath
+}
+local REDO_WAIT = 5 -- seconds after the last quality came in before the pages are worked out again
+local unsure = {}   -- [key] = the quality the filter went by (false = none) while the game had not confirmed it
+local asked = {}    -- [item ID] = the game was asked to load it (once a session)
+function X.TrendsFilterOn() return X.S().trendsFilter ~= false end
+-- a green "of ... Wrath" / "of ... Protection" item: only items with a random bonus (an "id:suffix" key); by the end of
+-- the saved name (what the player sees), else - no bonus in the name - by the bonus number
+local function wrathOrProtection(key, it)
+	local suffix = tonumber((tostring(key):match(":(%-?%d+)$")))
+	if not suffix then return false end
+	local name = it and it.n
+	if type(name) == "string" and name:find(" of ", 1, true) then
+		return name:find(" of .+ Wrath$") ~= nil or name:find(" of .+ Protection$") ~= nil
+	end
+	return KEEP_SUFFIX[suffix] == true
+end
+X.TrendsWrathOrProtection = wrathOrProtection -- (tests)
+function X.TrendsLeaveOut(key, it)
+	it = it or X.Items()[key]
+	if not it then return nil end
+	local id = it.id or X.KeyID(key)
+	local q = it.q
+	if id and not (it.qk or X.qualityOK[id]) then
+		X.CheckQuality(it) -- the game knows it at once when it has the item loaded
+		q = it.q
+		if not (it.qk or X.qualityOK[id]) then
+			unsure[key] = q or false
+			if q == nil and not asked[id] and C_Item.RequestLoadItemDataByID then
+				asked[id] = true
+				X.Try(C_Item.RequestLoadItemDataByID, id)
+			end
+		end
+	end
+	if type(q) ~= "number" then return nil end -- no quality known: kept (nothing is left out on a guess)
+	if q == 0 then return "grey" end
+	if q ~= 1 and q ~= 2 then return nil end -- blue and better
+	if not GEAR[X.ItemGroup(key) or -1] then return nil end
+	if q == 1 then return "white gear" end
+	if wrathOrProtection(key, it) then return nil end
+	return "green gear"
+end
+function X.TrendsKeep(key, it)
+	return not X.TrendsFilterOn() or X.TrendsLeaveOut(key, it) == nil
+end
+-- the setting changed (or qualities came in): everything worked out so far is thrown away, the page shown redoes it
+function X.TrendsFilterChanged()
+	version = version + 1
+	for k in pairs(unsure) do unsure[k] = nil end
+	if X.UI and X.UI.current == "trends" and X.UI.Refresh then X.UI.Refresh(true) end
+end
+-- the game confirmed the quality of items the filter was not sure of: worked out again only when one of them came in
+-- different from what the filter went by, once REDO_WAIT seconds after the last one
+X.On("XNAH_PRICES", function(kind)
+	if kind ~= "names" or next(unsure) == nil then return end
+	local items, redo = X.Items(), false
+	for key, q0 in pairs(unsure) do
+		local it = items[key]
+		if not it then
+			unsure[key] = nil
+		elseif it.qk or (it.id and X.qualityOK[it.id]) then
+			unsure[key] = nil
+			if (it.q or false) ~= q0 then redo = true end
+		end
+	end
+	if redo and X.TrendsFilterOn() then X.Debounce("trends filter", REDO_WAIT, X.TrendsFilterChanged) end
+end)
+function X.TrendsLeftText(left)
+	if not left or left <= 0 or not X.TrendsFilterOn() then return "" end
+	return X.Num(left) .. " grey items and white / green gear left out"
+end
 -- items per frame: at most PRE_SLICE in the first quick pass, at most `slice` (ADD_SLICE unless the job says) in the
 -- main one, and the main one also stops for the frame once BUDGET_MS milliseconds went by (a big auction house on a
 -- slower PC: the game keeps running smoothly, the work just takes a few more frames)
@@ -443,10 +552,19 @@ X.TrendsPointBefore = pointBefore -- (tests)
 -- [[ what changed ]] from = the start of the period (seconds)
 function X.TrendsChangesBuilder(from, now)
 	now = now or X.Now()
-	local C = {from = from, now = now, risers = {}, fallers = {}, soldOut = {}, flooded = {}, new = {}, back = {}, seen = 0}
+	local C = {from = from, now = now, risers = {}, fallers = {}, soldOut = {}, flooded = {}, new = {}, back = {}, seen = 0,
+		left = 0, leftBy = {}}
+	local filterOn = X.TrendsFilterOn()
 	function C.add(key, it)
 		local cur = it and it.cur
 		if not cur or not cur.t then return end
+		if filterOn then
+			local why = X.TrendsLeaveOut(key, it)
+			if why then
+				C.left, C.leftBy[why] = C.left + 1, (C.leftBy[why] or 0) + 1
+				return
+			end
+		end
 		-- first seen: the first scan point when it is from the item's first day, else the start of its first day
 		local fd = firstStamp(it.d)
 		local fsMin = firstStamp(it.h)

@@ -141,7 +141,8 @@ end
 
 -- [[ items ]] W.items[id] = {name, quality, sell (vendor pays), stack (max stack; > 1 = a "commodity" on the auction house),
 -- nocommodity = true (it stacks, but is sold like gear: one auction per stack, a price of one per auction row), icon,
--- uncached = true (details not loaded until asked), never = true (never loads)}
+-- uncached = true (details not loaded until asked), never = true (never loads), qualityLater = true (with uncached:
+-- C_Item.GetItemQualityByID gives nothing until it is loaded), class / subClass / subType (C_Item.GetItemInfoInstant)}
 W.SUFFIXES = {[-5] = "of the Monkey", [-11] = "of the Eagle", [-19] = "of the Bear", [-23] = "of the Owl", [-31] = "of the Tiger"}
 local QHEX = {[0] = "9d9d9d", "ffffff", "1eff00", "0070dd", "a335ee", "ff8000"}
 function W.itemName(id, suffix)
@@ -902,7 +903,11 @@ local function makeEnv()
 		end,
 		GetItemIconByID = function(id) return W.icon(id) end,
 		GetItemNameByID = function(id) local it = W.items[id] return it and not it.uncached and it.name or nil end,
-		GetItemQualityByID = function(id) local it = W.items[id] return it and it.quality end,
+		GetItemQualityByID = function(id)
+			local it = W.items[id]
+			if it and it.qualityLater and it.uncached then return nil end -- (a scene: known only once loaded)
+			return it and it.quality
+		end,
 		GetItemMaxStackSizeByID = function(id) local it = W.items[id] return it and it.stack or 1 end,
 		IsItemDataCachedByID = function(id) return loaded(id) and true or false end,
 		RequestLoadItemDataByID = requestLoad,

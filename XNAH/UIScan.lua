@@ -254,29 +254,39 @@ local function buildWindowSettings(s, c)
 	c.check(10, -338, "Clicking a tracked item searches it in the auction house", get, set,
 		"On: while the auction house is open, a click on an item of your tracked list (Items) also searches it there, " ..
 		"and a double-click opens its page there.\nOff: a double-click searches it, and the next click opens its page.")
+	-- the smart filter of the Trends pages (Trends.lua, X.TrendsLeaveOut): changing it works the pages out again
+	c.check(10, -362, "Trends: leave out grey items, white gear and green gear except Wrath and Protection",
+		function() return X.S().trendsFilter ~= false end, function(on)
+			X.S().trendsFilter = on
+			X.TrendsFilterChanged()
+		end, "On: the Trends pages (Market index, Item groups, What changed) leave out the clutter: grey items, white " ..
+		"weapons and armour, and green weapons and armour - except green \"of ... Wrath\" and \"of ... Protection\" items " ..
+		"(like of Shadow Wrath or of Fire Protection). White and green trade goods, cloth, ore, herbs, leather, potions, " ..
+		"recipes and the like stay in, and so does everything blue and better.\nOff: every item counts.\n" ..
+		"(The Auction house size page counts whole scans and is the same either way.)")
 end
 
 -- the lines XNAH adds to item tooltips, alt-click, items never suggested
 local function buildTipSettings(s, binds, c)
-	c.title("Item tooltips", -372)
+	c.title("Item tooltips", -386)
 	local get, set = boolSetting("tooltip")
-	c.check(10, -394, "Show XNAH prices on item tooltips", get, set)
+	c.check(10, -408, "Show XNAH prices on item tooltips", get, set)
 	get, set = boolSetting("tipVendor")
-	c.check(30, -418, "Vendor prices", get, set)
+	c.check(30, -432, "Vendor prices", get, set)
 	get, set = boolSetting("tipCraft")
-	c.check(30, -442, "Crafting cost and profit", get, set)
+	c.check(30, -456, "Crafting cost and profit", get, set)
 	get, set = boolSetting("tipHistory")
-	c.check(30, -466, "7-day and 30-day averages, trend", get, set)
+	c.check(30, -480, "7-day and 30-day averages, trend", get, set)
 	get, set = boolSetting("tipStack")
-	c.check(30, -490, "Stack size next to the XNAH line (prices are for the whole stack)", get, set)
+	c.check(30, -504, "Stack size next to the XNAH line (prices are for the whole stack)", get, set)
 	get, set = boolSetting("tipSpeed")
-	c.check(290, -418, "Sells per day", get, set)
+	c.check(290, -432, "Sells per day", get, set)
 	get, set = boolSetting("tipLedger")
-	c.check(290, -442, "Your own sales and buys", get, set)
+	c.check(290, -456, "Your own sales and buys", get, set)
 	get, set = boolSetting("tipDE")
-	c.check(290, -466, "Disenchant value", get, set)
+	c.check(290, -480, "Disenchant value", get, set)
 	get, set = boolSetting("quickAltClick")
-	c.check(10, -524, "Alt-click an item (bags, chat, loot) to show it in XNAH", get, set)
+	c.check(10, -538, "Alt-click an item (bags, chat, loot) to show it in XNAH", get, set)
 	-- items you said never to suggest buying (right-click an item): click one to have it suggested again
 	local hidden = K.Button(s, "", 260, 22, function(self)
 		local items = {{text = "Never suggested as a buy (click to allow again)", isTitle = true}}
@@ -286,7 +296,7 @@ local function buildTipSettings(s, binds, c)
 		if #items == 1 then items[2] = {text = "None - right-click an item: Never suggest buying this", disabled = true} end
 		K.Menu(self, items)
 	end)
-	hidden:SetPoint("TOPLEFT", 10, -558)
+	hidden:SetPoint("TOPLEFT", 10, -572)
 	K.Tooltip(hidden, "Items never suggested", "Items you right-clicked and chose Never suggest buying this. Grey items are never " ..
 		"suggested as buys anyway (except to sell to a vendor).")
 	binds[#binds + 1] = function() hidden:SetText("Never suggested as a buy: " .. #X.IgnoredList()) end

@@ -108,7 +108,7 @@ local function build(page, w, h)
 		local hot = CreateFrame("Frame", nil, page)
 		hot:SetAllPoints(title)
 		hot:EnableMouse(true)
-		K.Tooltip(hot, def[2], def[3])
+		K.Tooltip(hot, def[2], function() return def[3] .. X.TrendsFilterNote() end)
 		local count = K.Label(page, "", "GameFontDisableSmall", "RIGHT")
 		count:SetPoint("TOPRIGHT", page, "TOPLEFT", x + cw, y)
 		count:SetWidth(60)
@@ -154,6 +154,8 @@ refresh = function(page)
 	local text = "Since " .. X.Date(res.from, "%b %d %H:%M") .. " (" .. X.Ago(res.from) .. ")"
 	if ri == 1 and not visitFrom then text = text .. GREY .. " - your first visit: the last 24 hours|r" end
 	text = text .. GREY .. "   " .. X.Num(res.seen) .. " items seen since then|r"
+	local left = X.TrendsLeftText(res.left)
+	if left ~= "" then text = text .. GREY .. "  (" .. left .. ")|r" end
 	if res.tooYoung then text = text .. GREY .. "  (XNAH's prices start later than that)|r" end
 	if busy then text = text .. GREY .. "   " .. (progress or "") .. "|r" end
 	page.since:SetText(text)

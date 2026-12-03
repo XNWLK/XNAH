@@ -15,7 +15,8 @@ local function groupItems()
 		[91007] = {"Test Helm", 4, "Plate"}, [91008] = {"Test Boots", 4, "Plate"},
 	}
 	for id, e in pairs(list) do
-		W.items[id] = {name = e[1], quality = 1, sell = 10, stack = e[2] == 7 and 20 or 1, class = e[2], subType = e[3]}
+		-- (the armour blue: white armour is left out of the Trends pages by the smart filter, tests-48)
+		W.items[id] = {name = e[1], quality = e[2] == 4 and 3 or 1, sell = 10, stack = e[2] == 7 and 20 or 1, class = e[2], subType = e[3]}
 	end
 end
 -- one price a day for days k = n .. 0 (0 = today): prices[k] or the price before it
@@ -340,9 +341,10 @@ T.scene("trends 34: the four pages with a 10-day market", function()
 		T.ok("groups: each subgroup under its group", ok)
 		local sumTop, sumItems = 0, 0
 		for _, r in ipairs(items) do if not r.parent and not r.top then sumTop = sumTop + r.units end end
-		for _, it in pairs(X.Items()) do sumItems = sumItems + ((it.cur and it.cur.qty) or 0) end
+		-- (every item the smart filter keeps, tests-48)
+		for key, it in pairs(X.Items()) do if X.TrendsKeep(key, it) then sumItems = sumItems + ((it.cur and it.cur.qty) or 0) end end
 		T.check("groups: units of the groups add up", sumTop, items[1].units)
-		T.check("groups: units = every item's", items[1].units, sumItems)
+		T.check("groups: units = every item's kept by the filter", items[1].units, sumItems)
 		-- sorted by another column: the order still keeps the subgroups
 		p.tbl.sortCol, p.tbl.sortDesc = 2, true
 		p.tbl:Sort()
