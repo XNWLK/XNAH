@@ -488,6 +488,35 @@ local function buildBuy(panel, a)
 		"each (ore, cloth ...): the first press asks the server for the exact price, the second press buys. After each " ..
 		"purchase it looks again, so you can keep pressing. Right-click: stop a purchase that was started.")
 	panel.buy = buy
+	-- Search AH: the item shown, searched in the game's auction house. While the auction house is open (out of combat)
+	-- SearchClick.lua's secure button lies over it and a press runs the game's own Search (also from an item's page in
+	-- the game's window: it goes back to its list). Its own click below runs only when that button is not over it
+	-- (combat): XNAH's own search of the game's list, or the name in its search box for Enter
+	local search = K.Button(a, "Search AH", 90, 24)
+	search:SetPoint("RIGHT", buy, "LEFT", -8, 0)
+	search:SetScript("OnClick", function()
+		local key = UI.itemKey
+		if key then X.ShowOnAuctionHouse(key) end
+	end)
+	K.Tooltip(search, "Search in the auction house", function()
+		if not X.ahOpen then return "Searches this item in the game's auction house, so you see its listings there. Open the auction house first." end
+		local words = "Searches this item in the game's auction house, as if you typed its name there and pressed Search " ..
+			"(from an item's page there too: it goes back to its list)."
+		local key = UI.itemKey
+		if key and X.AHBaseName and X.AHBaseName(key) then
+			words = words .. " This bonus is searched by its full name; if nothing comes up, by the item's name without it " ..
+				"(every bonus of it)."
+		end
+		if InCombatLockdown and InCombatLockdown() then
+			words = words .. "\nIn combat: XNAH searches by itself while the auction house shows its list; on an item's page " ..
+				"the name goes into its search box and you press Enter."
+		end
+		return words
+	end)
+	panel.search = search
+	if UI.SearchClickAttachButton then
+		UI.SearchClickAttachButton(search, {name = "Search AH", key = function() return UI.itemKey end})
+	end
 	local qty = K.Edit(a, 44, function(text)
 		local key = UI.itemKey
 		local n = math.floor(tonumber(text) or 0)
@@ -496,7 +525,7 @@ local function buildBuy(panel, a)
 			if X.buy.key == key then X.BuyNeed(n) end
 		end
 	end)
-	qty:SetPoint("RIGHT", buy, "LEFT", -8, 0)
+	qty:SetPoint("RIGHT", search, "LEFT", -8, 0)
 	qty:SetNumeric(true)
 	qty:SetScript("OnTextChanged", function(self, user)
 		if not user then return end
@@ -559,6 +588,9 @@ local function updateBuy(panel)
 	panel.qty:SetShown(commodity)
 	panel.qtyLabel:SetShown(commodity)
 	if commodity and not panel.qty:HasFocus() then panel.qty:SetText(tostring(qtyByKey[key] or 1)) end
+	-- Search AH: only while the auction house is open (its hover says so); the name leaves room for "How many"
+	panel.search:SetEnabled(X.ahOpen and true or false)
+	panel.name:SetWidth(commodity and 280 or 380)
 	panel.buyNote:SetText(buyNote(b, key))
 end
 
@@ -1226,7 +1258,8 @@ local function build(panel)
 	buildDrag(panel)
 	-- the double-click searches through the game's own Search button (a secure button laid over the row: SearchClick.lua)
 	if UI.SearchClickAttach then
-		UI.SearchClickAttach(panel.tbl, {dragged = function() return justDragged or (drag and drag.on) and true or false end})
+		UI.SearchClickAttach(panel.tbl, {page = true, name = "tracked list",
+			dragged = function() return justDragged or (drag and drag.on) and true or false end})
 	end
 	local a = CreateFrame("Frame", nil, panel)
 	a:SetPoint("TOPLEFT", AX, 0)

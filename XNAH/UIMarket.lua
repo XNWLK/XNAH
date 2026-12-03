@@ -827,6 +827,8 @@ local function build(panel)
 		if button == "RightButton" then UI.ItemMenu(rowFrame, row.key) else UI.ShowItem(row.key) end
 	end)
 	tbl:SetPoint("TOPLEFT", 0, -TY)
+	-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch)
+	if UI.SearchClickAttach then UI.SearchClickAttach(tbl, {name = "Market list"}) end
 	tbl:SortBy(3, true) -- market value, highest first
 	-- sorting goes through every row that passes the filters, then the first CAP are shown (showRows)
 	function tbl:Sort()

@@ -251,9 +251,12 @@ local function buildWindowSettings(s, c)
 		"A small line in each row of your tracked list (Items) showing the price of the last 7 days: green = it went up, " ..
 		"red = it went down, grey = about the same.")
 	get, set = boolSetting("listClickSearch")
-	c.check(10, -338, "Clicking a tracked item searches it in the auction house", get, set,
-		"On: while the auction house is open, a click on an item of your tracked list (Items) also searches it there, " ..
-		"and a double-click opens its page there.\nOff: a double-click searches it, and the next click opens its page.")
+	c.check(10, -338, "Clicking an item in XNAH searches it in the auction house", get, set,
+		"On: while the auction house is open, a click on an item in XNAH also searches it there - in your tracked list, " ..
+		"the Market list, the Trends lists, the Compare, Crafting and Moves with lists of an item, and the Your gold " ..
+		"lists. A double-click on a tracked item opens its page there.\nOff: a click only shows the item in XNAH; a " ..
+		"double-click on a tracked item searches it, and the next click opens its page.\nThe Search AH button next to " ..
+		"Buy cheapest now works either way.")
 	-- the smart filter of the Trends pages (Trends.lua, X.TrendsLeaveOut): changing it works the pages out again
 	c.check(10, -362, "Trends: leave out grey items, white gear and green gear except Wrath and Protection",
 		function() return X.S().trendsFilter ~= false end, function(on)

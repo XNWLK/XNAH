@@ -67,7 +67,7 @@ local HELP = {
 	"/xnah perf - what XNAH is doing and how much memory it uses",
 	"/xnah size 120 - window size in % (60 to 160; 100 = normal)",
 	"/xnah debug - more messages",
-	"/xnah dc - check the click search on a tracked item (/xnah dc on: a line for each click and double-click, /xnah dc off)",
+	"/xnah dc - check the click search on items in XNAH and the Search AH button (/xnah dc on: a line for each click and double-click, /xnah dc off)",
 	"/xnah forget - delete this realm's price data (asks first)",
 }
 SLASH_XNAH1 = "/xnah"

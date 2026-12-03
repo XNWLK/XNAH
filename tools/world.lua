@@ -222,6 +222,8 @@ function W.reset()
 	W.browse = {}
 	W.throttleUntil = 0
 	W.browseLag = 0.5 -- seconds until the server answers a browse search (a scene may make it quicker)
+	W.browseBaseOnly = nil -- true: a browse search's text is matched against the item's own name only, without its
+	                       -- random bonus ending (a server that does not find "Jadefire Pants of Fire Protection")
 	W.bonusLinks = nil -- true: item links as on Forever (the random bonus as a bonus ID, the old suffix field empty)
 	W.merchant = {}        -- {{itemID, price (for stackCount), stackCount, numAvailable (-1 = unlimited)}}
 	W.npc = nil
@@ -629,7 +631,7 @@ local function sendBrowseQuery(query)
 	W.after(W.browseLag or 0.5, function()
 		local rows, order = {}, {}
 		for _, a in ipairs(W.ah) do
-			local name = W.itemName(a.itemID, a.suffix) or ""
+			local name = (W.browseBaseOnly and W.itemName(a.itemID)) or W.itemName(a.itemID, a.suffix) or ""
 			if text == "" or name:lower():find(text, 1, true) then
 				local k = keyStr(a.itemID, a.suffix)
 				local r = rows[k]

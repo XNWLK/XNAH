@@ -135,6 +135,8 @@ local function build(f, w, h)
 	local columns = fit(COLS, w)
 	for i, c in ipairs(columns) do c.tip = function() return tips()[i] end end -- the hover line of each column title
 	f.tbl = K.Table(f, w, h - 20, columns, onRow)
+	-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch)
+	if UI.SearchClickAttach then UI.SearchClickAttach(f.tbl, {name = "Your items list"}) end
 	f.tbl:SetPoint("TOPLEFT", 0, -20)
 	f.tbl:SortBy(6, true) -- total profit, most first
 	-- the note tells more when hovered

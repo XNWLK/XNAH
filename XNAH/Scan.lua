@@ -616,7 +616,33 @@ function X.AHSearchName(key)
 		X.Print("the game has not loaded this item's name yet - try again in a moment.")
 		return nil
 	end
+	-- a Wrath / Protection item, when a search by its full name was seen to find nothing while its base name found it
+	-- (this session, SearchClick.lua): its base name (the game's list then shows every bonus of it)
+	if X.ahFullNames == false then
+		local base = X.AHBaseName(key)
+		if base then return base end
+	end
 	return name
+end
+-- X.ahFullNames: does the server's search find a Wrath / Protection item by its whole name ("Jadefire Pants of Fire
+-- Protection")? nil = not seen yet this session, true = a search by a whole name found it, false = it found nothing
+-- while the base name found that very bonus (SearchClick.lua learns it from the answers)
+X.ahFullNames = nil
+-- the base name of a Wrath / Protection record ("Jadefire Pants" of "id:family"), nil for any other key
+function X.AHBaseName(key)
+	local id = X.KeyID(key)
+	local family = tonumber((tostring(key or ""):match("^%d+:(%d+)$")))
+	if not (id and family and X.SplitBonus and X.SplitBonus(family)) then return nil end
+	local full = X.ItemName(key)
+	if type(full) == "string" and full:find("^item %-?%d+$") then full = nil end
+	local base = X.BaseName and X.BaseName(id)
+	if base and base ~= "" and base ~= full then return base end
+	-- (the game has not loaded the item: the full name without its ending)
+	local ending = X.BonusEnding and X.BonusEnding(family)
+	if type(full) == "string" and ending and #full > #ending + 1 and full:sub(-#ending) == ending then
+		return (full:sub(1, -#ending - 2))
+	end
+	return nil
 end
 -- fn() once the server answered a search of the game's list of items (AUCTION_HOUSE_BROWSE_RESULTS_UPDATED), or after
 -- `limit` seconds without one (the right-click menu's own search of the item goes out after the game's list search)
@@ -640,14 +666,16 @@ X.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", function()
 	X.After(0.1, function() for _, w in ipairs(list) do w.run() end end) -- (the game's list fills first)
 end)
 local searchTurn = 0 -- a newer double-click replaces a search still waiting for the server
-function X.ShowOnAuctionHouse(key)
+-- name: search this text instead of the item's name (SearchClick.lua: a Wrath / Protection item's base name); said =
+-- the chat line instead of "searching the auction house for ..."
+function X.ShowOnAuctionHouse(key, name, said)
 	if not key then return false end
 	local f = AuctionHouseFrame
 	if not (X.ahOpen and type(f) == "table" and f.IsShown and X.Try(f.IsShown, f)) then
 		X.Print("open the auction house first, then try again.")
 		return false
 	end
-	local name = X.AHSearchName(key)
+	name = name or X.AHSearchName(key)
 	if not name then return false end
 	-- the search box sits on the window's Buy pages only (the game empties it each time it shows it again)
 	local bar = f.SearchBar
@@ -693,7 +721,7 @@ function X.ShowOnAuctionHouse(key)
 		if X.HoldSearches then X.HoldSearches(3, true) end -- (XNAH's own search of the item waits for this answer)
 		if pcall(C_AuctionHouse.SendBrowseQuery, X.AHBrowseQuery(name)) then
 			if X.DcOutcome then X.DcOutcome("XNAH's own search of the game's list went out") end
-			X.Print("searching the auction house for " .. X.ItemText(key) .. ".")
+			X.Print(said or ("searching the auction house for " .. X.ItemText(key) .. "."))
 		else
 			pressEnter(X.ItemText(key) .. " is in the auction house search box - press Enter to search.")
 		end

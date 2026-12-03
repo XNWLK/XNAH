@@ -117,6 +117,8 @@ local function build(page, w, h)
 			if button == "RightButton" then UI.ItemMenu(rowFrame, r.key) else UI.ShowItem(r.key) end
 		end)
 		tbl:SetPoint("TOPLEFT", x, y - 34)
+		-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch)
+		if UI.SearchClickAttach then UI.SearchClickAttach(tbl, {name = "What changed list (" .. tostring(def[2]) .. ")"}) end
 		tbl:SortBy(def[6][1], def[6][2])
 		page.lists[i] = {tbl = tbl, count = count, def = def}
 	end

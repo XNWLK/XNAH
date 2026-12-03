@@ -253,6 +253,8 @@ local function build(page, w, h)
 		if button == "RightButton" then UI.ItemMenu(rowFrame, row.key) else UI.ShowItem(row.key) end
 	end)
 	page.tbl:SetPoint("TOPLEFT", 0, ty)
+	-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch)
+	if UI.SearchClickAttach then UI.SearchClickAttach(page.tbl, {name = "Compare list"}) end
 	page.tbl:SortBy(1, false) -- the order of the graph (the item picked first)
 end
 

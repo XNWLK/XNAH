@@ -129,10 +129,16 @@ local function makeTable(page, w, h)
 			local row = self.items[self.offset + i]
 			if row then
 				rf.compare:SetLabel((compareLabel(row.key)))
-				rf:SetScript("OnEnter", function(f) rowTip(f, row) end)
+				rf:SetScript("OnEnter", function(f)
+					rowTip(f, row)
+					if self.onRowEnter then self.onRowEnter(f) end -- (SearchClick.lua: the secure button over the row)
+				end)
 			end
 		end
 	end
+	-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch); the secure
+	-- button covers the row up to its + Compare button, which keeps its own clicks
+	if UI.SearchClickAttach then UI.SearchClickAttach(tbl, {name = "Moves with list", cover = COMPARE_X - 2}) end
 	return tbl
 end
 

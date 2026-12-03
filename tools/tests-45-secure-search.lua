@@ -581,7 +581,7 @@ T.scene("45 click search: the setting off gives the v0.12.3 way (from the Settin
 	local X, panel, f = setup()
 	X.UI.Open("scan")
 	W.advance(0.3)
-	local box = W.findButton("Clicking a tracked item searches it in the auction house", X.UI.tabs.scan.panel)
+	local box = W.findButton("Clicking an item in XNAH searches it in the auction house", X.UI.tabs.scan.panel)
 	T.ok("a tick box in Settings", box ~= nil)
 	if not box then return end
 	box:Click()

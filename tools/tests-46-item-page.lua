@@ -279,7 +279,7 @@ T.scene("46 /xnah dc: one fact per line, the setting, what a click does now, the
 		"the game's window shows: Buy (its list); recognised as its list: yes", "(BrowseResultsFrame) shown: yes",
 		"search bar shown: yes, Search button shown: yes", "ActionButtonUseKeyDown", "the button's type: nil",
 		"next click opens a page: no", "last click or double-click: none yet", "a line for each click and double-click: off",
-		"setting \"Clicking a tracked item searches it in the auction house\": on - a click searches it, a double-click opens its page",
+		"setting \"Clicking an item in XNAH searches it in the auction house\": on - a click searches it, a double-click on a tracked item opens its page",
 		"a click now: (the button lies over no row)"}) do
 		T.ok("dc: " .. part, has(text, part), text)
 	end
@@ -302,7 +302,7 @@ T.scene("46 /xnah dc: one fact per line, the setting, what a click does now, the
 	X.S().listClickSearch = false
 	n = #W.chat
 	slash("dc")
-	T.ok("dc: the setting off", has(chatSince(n), "searches it in the auction house\": off - a double-click searches it, the next click opens its page"), chatSince(n))
+	T.ok("dc: the setting off", has(chatSince(n), "searches it in the auction house\": off - a double-click on a tracked item searches it, the next click opens its page"), chatSince(n))
 	X.S().listClickSearch = true
 	gameList(f, {})
 	W.advance(1)
@@ -365,7 +365,7 @@ T.scene("46 /xnah dc: one fact per line, the setting, what a click does now, the
 	T.ok("closed: says so", has(chatSince(n), "XNAH thinks no"), chatSince(n))
 	n = #W.chat
 	slash("help")
-	T.ok("help lists /xnah dc", has(chatSince(n), "/xnah dc - check the click search on a tracked item"), chatSince(n))
+	T.ok("help lists /xnah dc", has(chatSince(n), "/xnah dc - check the click search on items in XNAH"), chatSince(n))
 	T.check("nothing refused by the game", table.concat(W.blocked, ", "), "")
 	T.check("no errors", #W.errors, 0)
 end)

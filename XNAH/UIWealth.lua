@@ -184,6 +184,8 @@ local function build(p, W, H)
 	local top = LOW + 48
 	p.bags = K.Table(p, BW, H - top, fit(BAG_COLS, BW), onBagRow)
 	p.bags:SetPoint("TOPLEFT", BX, -top)
+	-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch)
+	if UI.SearchClickAttach then UI.SearchClickAttach(p.bags, {name = "Your bags list"}) end
 end
 
 -- the Characters page of the Your gold view (UILedger.lua; UI.lua refreshes the shown view on XNAH_INVENTORY):

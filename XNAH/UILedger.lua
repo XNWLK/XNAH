@@ -354,6 +354,8 @@ local function buildOverview(v, W, h)
 	local ty = y + 34
 	v.flips = K.Table(v, fw, math.max(60, h - ty), fit(FLIP_COLS, fw), onRow)
 	v.flips:SetPoint("TOPLEFT", fx, -ty)
+	-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch)
+	if UI.SearchClickAttach then UI.SearchClickAttach(v.flips, {name = "flips list"}) end
 	v.flips:SortBy(5, true)
 end
 
@@ -432,6 +434,8 @@ end, 1, VIEWS[1][3])
 UI.AddGoldPage("items", VIEWS[2][2], function(f, w, h)
 	-- the lists: the headers sit just above them
 	f.tbl = K.Table(f, w, h - 20, fit(ITEM_COLS, w), onRow)
+	-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch)
+	if UI.SearchClickAttach then UI.SearchClickAttach(f.tbl, {name = "Best sellers list"}) end
 	f.tbl:SetPoint("TOPLEFT", 0, -20)
 	f.tbl:SortBy(3, true) -- income, most first
 end, function(f)
@@ -441,6 +445,8 @@ end, function(f)
 end, 2, VIEWS[2][3])
 UI.AddGoldPage("recent", VIEWS[3][2], function(f, w, h)
 	f.tbl = K.Table(f, w, h - 20, fit(RECENT_COLS, w), onRow)
+	-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch)
+	if UI.SearchClickAttach then UI.SearchClickAttach(f.tbl, {name = "Recent list"}) end
 	f.tbl:SetPoint("TOPLEFT", 0, -20)
 	f.tbl:SortBy(2, true) -- newest first
 end, function(f)

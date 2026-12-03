@@ -136,6 +136,8 @@ local function moverTable(page, y, h, title, tip)
 		if button == "RightButton" then UI.ItemMenu(rowFrame, row.key) else UI.ShowItem(row.key) end
 	end)
 	tbl:SetPoint("TOPLEFT", RX, y - 34)
+	-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch)
+	if UI.SearchClickAttach then UI.SearchClickAttach(tbl, {name = "Item groups movers list"}) end
 	return tbl
 end
 
