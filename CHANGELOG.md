@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.16.0
+
+Find an item anywhere in XNAH and the auction house finds it too: a click on an item in XNAH's lists now also searches it in the game's auction house, and every item page has a Search AH button.
+
+- A click on an item in the Market list, the Trends lists (What changed, Item groups), the Compare, Crafting and
+  Moves with lists and the Your gold lists (Best sellers, Recent, Your items, flips, your bags) shows it in XNAH and
+  searches it in the auction house while it is open, like the tracked list. From one of the game's item pages it goes
+  back to the list and searches. No second search when the game already shows the item. In combat a click only shows
+  the item.
+- New "Search AH" button on every item page, next to Buy cheapest now: it searches the item shown any time the
+  auction house is open (also from the game's item page). Handy after the Find box, Alt-click or a chat link, which
+  only show the item.
+- "of ... Wrath" and "of ... Protection" items are searched by their full name, and a double-click in the tracked
+  list opens that exact bonus's page. If the full name finds nothing, XNAH searches the item without the bonus and
+  says so in chat.
+- Fixed: a double-click on a Market row no longer also picks the tracked item that ends up under the mouse.
+- The setting is now called "Clicking an item in XNAH searches it in the auction house" (on at first; untick it for
+  the old way). /xnah dc also checks the new lists and the Search AH button.
+
+- A /reload is enough this time (no new file).
+
 ## v0.15.0
 
 Trends leaves out the items that only make noise, gear "of ... Wrath" and "of ... Protection" gets prices of its own, and the new Save data / Load data puts all of XNAH's data into one file you can copy.
