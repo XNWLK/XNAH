@@ -174,7 +174,7 @@ X.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
 	for i = 1, n do
 		local r = X.Try(C_AuctionHouse.GetItemSearchResultInfo, itemKey, i)
 		if r and r.buyoutAmount and r.buyoutAmount > 0 then
-			local key = X.KeyFromLink(r.itemLink) or X.KeyOfItemKey(r.itemKey) or main
+			local key = X.KeyOfSearchRow(r, itemKey) or main -- (one random bonus searched: its own key, Scan.lua)
 			local count = r.quantity or 1
 			local mine = r.containsOwnerItem == true
 			byKey[key] = byKey[key] or {}

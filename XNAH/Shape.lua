@@ -162,7 +162,7 @@ X.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
 	for i = 1, n do
 		local r = X.Try(C_AuctionHouse.GetItemSearchResultInfo, itemKey, i)
 		if r then
-			local key = X.KeyFromLink(r.itemLink) or (X.KeyOfItemKey and X.KeyOfItemKey(r.itemKey or itemKey))
+			local key = X.KeyOfSearchRow and X.KeyOfSearchRow(r, itemKey) -- (one random bonus searched: its own key)
 			if key then
 				byKey[key] = byKey[key] or {}
 				table.insert(byKey[key], r)

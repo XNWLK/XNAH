@@ -58,6 +58,54 @@ local function keyOf(itemKey)
 	return tostring(itemKey.itemID)
 end
 X.KeyOfItemKey = keyOf
+-- the key of one row of an item search (ITEM_SEARCH_RESULTS_UPDATED of the game's item key `itemKey`).
+-- A search of ONE random bonus (the item key has an itemSuffix, e.g. 14340 "of Shadow Wrath": the game sends it when
+-- such an item is opened in its list) gets only listings of that bonus, so they go under that key ("13409:14340").
+-- On Forever the item link does NOT carry the bonus where X.KeyFromLink looks (the old suffix field is empty; the bonus
+-- is a bonus ID further on, a different number for each strength of it - seen 2026-12-03 in saved links), so the link
+-- alone gives the plain item ID: the prices of one bonus then landed in the plain record (where the full scan keeps
+-- every bonus of the item together) and the bonus's own record got none.
+function X.KeyOfSearchRow(r, itemKey)
+	local main = keyOf(itemKey)
+	if main and main:find(":", 1, true) then return main end
+	return X.KeyFromLink(r and r.itemLink) or keyOf(r and r.itemKey) or main
+end
+
+-- [[ names of random-bonus records ]] a browse or search row of a random bonus gets its name ("Tearfall Bracers of
+-- Shadow Wrath") from C_AuctionHouse.GetItemKeyInfo, which gives nothing while the game has not loaded the item; the
+-- game sends ITEM_KEY_ITEM_INFO_RECEIVED (item ID) once it has, and the name is filled in then (this session only).
+-- Before this, ~600 "id:suffix" records stayed without a name (Xn's data, 2026-12-03).
+local keyNameWanted = {} -- [item ID] = {[key] = the game's item key (a copy), asked again with it}
+local function keyName(key, info, itemKey)
+	local it = X.Items()[key]
+	if not it then return end
+	local name = type(info) == "table" and X.Plain(info.itemName) or nil
+	if type(name) ~= "string" or name == "" then
+		local id = X.KeyID(key)
+		if id and key:find(":", 1, true) and type(itemKey) == "table" then
+			keyNameWanted[id] = keyNameWanted[id] or {}
+			keyNameWanted[id][key] = {itemID = X.Plain(itemKey.itemID), itemLevel = X.Plain(itemKey.itemLevel) or 0,
+				itemSuffix = X.Plain(itemKey.itemSuffix) or 0, battlePetSpeciesID = X.Plain(itemKey.battlePetSpeciesID) or 0}
+		end
+		return
+	end
+	-- a name that only lacks the bonus (the plain item name, X.ItemName's stand-in) is replaced by the full one
+	if not it.n or it.n == "" or (it.n ~= name and name:sub(1, #it.n) == it.n) then
+		it.n = name
+		return true
+	end
+end
+X.KeyNameFromInfo = keyName -- (tests)
+X.On("ITEM_KEY_ITEM_INFO_RECEIVED", function(id)
+	local keys = id and keyNameWanted[id]
+	if not keys then return end
+	keyNameWanted[id] = nil
+	local changed = false
+	for key, itemKey in pairs(keys) do
+		if keyName(key, X.Try(C_AuctionHouse.GetItemKeyInfo, itemKey), itemKey) then changed = true end
+	end
+	if changed then X.Debounce("names", 2, function() X.Fire("XNAH_PRICES", "names") end) end
+end)
 
 -- [[ the auction house window ]]
 X.On("AUCTION_HOUSE_SHOW", function()
@@ -330,6 +378,7 @@ local function onBrowse()
 		if key and r.minPrice and r.minPrice > 0 then
 			local info = X.Try(C_AuctionHouse.GetItemKeyInfo, r.itemKey)
 			X.Observe(key, t, r.minPrice, r.totalQuantity, info and info.itemName, info and info.quality)
+			if not (info and X.Plain(info.itemName)) then keyName(key, info, r.itemKey) end
 		end
 	end
 	X.Debounce("browse", 0.5, function() X.Fire("XNAH_PRICES") end)
@@ -359,7 +408,7 @@ X.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
 	for i = 1, n do
 		local r = X.Try(C_AuctionHouse.GetItemSearchResultInfo, itemKey, i)
 		if r and r.buyoutAmount and r.buyoutAmount > 0 then
-			local key = X.KeyFromLink(r.itemLink) or keyOf(r.itemKey) or keyOf(itemKey)
+			local key = X.KeyOfSearchRow(r, itemKey)
 			byKey[key] = byKey[key] or {}
 			-- the buyout here is the price of ONE, also when the auction is a stack (never divide it by the quantity)
 			table.insert(byKey[key], {r.buyoutAmount, r.quantity or 1})
@@ -367,7 +416,10 @@ X.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
 	end
 	local info = X.Try(C_AuctionHouse.GetItemKeyInfo, itemKey)
 	local main = keyOf(itemKey)
-	for key, list in pairs(byKey) do recordList(key, list, info and info.itemName, info and info.quality) end
+	for key, list in pairs(byKey) do
+		local it = recordList(key, list, info and info.itemName, info and info.quality)
+		if it and key == main and not (info and X.Plain(info.itemName)) then keyName(key, info, itemKey) end
+	end
 	if n == 0 and main then X.RecordGone(main, X.Now()) end
 	if main then byKey[main] = byKey[main] or {} end
 	answered(byKey)

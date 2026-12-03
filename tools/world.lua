@@ -156,6 +156,13 @@ function W.link(id, suffix)
 	local it = W.items[id]
 	if not it then return nil end
 	local s = (suffix and suffix ~= 0) and tostring(suffix) or ""
+	if W.bonusLinks then
+		-- Forever (saved links, 2026-12-03): "item:13409:929:::::::60:1490::1:1:13062:1:28:5251:::::" - the random bonus is
+		-- a bonus ID (13062, one per strength of the bonus), not the item key's itemSuffix (14340); the 7th field is empty
+		local bonus = (s ~= "") and ("1:1:" .. (13000 + math.abs(suffix) % 1000) .. ":1:28:5251") or "11:::"
+		return "|cff" .. (QHEX[it.quality or 1] or "ffffff") .. "|Hitem:" .. id .. "::::::::60:1490::" .. bonus .. ":::::|h[" ..
+			W.itemName(id, suffix) .. "]|h|r"
+	end
 	return "|cff" .. (QHEX[it.quality or 1] or "ffffff") .. "|Hitem:" .. id .. "::::::" .. s .. "::60:::::::|h[" .. W.itemName(id, suffix) .. "]|h|r"
 end
 function W.icon(id)
@@ -213,6 +220,7 @@ function W.reset()
 	W.browse = {}
 	W.throttleUntil = 0
 	W.browseLag = 0.5 -- seconds until the server answers a browse search (a scene may make it quicker)
+	W.bonusLinks = nil -- true: item links as on Forever (the random bonus as a bonus ID, the old suffix field empty)
 	W.merchant = {}        -- {{itemID, price (for stackCount), stackCount, numAvailable (-1 = unlimited)}}
 	W.npc = nil
 	W.recipes = {}         -- [rid] = {name, out, qMin, qMax, reagents = {{itemID, count}}, learned, prof}
@@ -606,6 +614,7 @@ local function requestLoad(id)
 		it.uncached, it.loading = nil, nil
 		W.fire("ITEM_DATA_LOAD_RESULT", id, true)
 		W.fire("GET_ITEM_INFO_RECEIVED", id, true)
+		W.fire("ITEM_KEY_ITEM_INFO_RECEIVED", id)
 	end)
 end
 
@@ -950,7 +959,12 @@ local function makeEnv()
 		IsThrottledMessageSystemReady = function() return W.NOW >= W.throttleUntil end,
 		GetItemKeyInfo = function(k)
 			local it = k and W.items[k.itemID]
-			if not it or it.uncached then return nil end
+			if not it then return nil end
+			if it.uncached then
+				-- (as in the game: nothing yet; with keyInfoLoads the game loads it and sends ITEM_KEY_ITEM_INFO_RECEIVED)
+				if it.keyInfoLoads then requestLoad(k.itemID) end
+				return nil
+			end
 			return {itemID = k.itemID, battlePetSpeciesID = 0, itemName = W.itemName(k.itemID, k.itemSuffix), quality = it.quality or 1,
 				iconFileID = W.icon(k.itemID), isPet = false, isCommodity = isCommodity(k.itemID), isEquipment = not isCommodity(k.itemID)}
 		end,
