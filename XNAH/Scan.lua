@@ -52,23 +52,29 @@ function X.CheckUnits(key, sureMin)
 	X.Fire("XNAH_SCAN")
 end
 
-local function keyOf(itemKey)
-	if not itemKey or not itemKey.itemID then return nil end
-	if itemKey.itemSuffix and itemKey.itemSuffix ~= 0 then return itemKey.itemID .. ":" .. itemKey.itemSuffix end
-	return tostring(itemKey.itemID)
+-- the game's item key -> XNAH's key: "id:family" for a Wrath / Protection bonus, else "id" (X.KeyOfItemKey, Data.lua)
+local function keyOf(itemKey) return X.KeyOfItemKey(itemKey) end
+-- has the game's item key a random bonus (any family, also one filed under the plain record)?
+local function hasBonus(itemKey)
+	local s = type(itemKey) == "table" and tonumber(X.Plain(itemKey.itemSuffix))
+	return s ~= nil and s ~= 0
 end
-X.KeyOfItemKey = keyOf
+-- the name in an item link ("[Tearfall Bracers of Shadow Wrath]")
+local function linkName(link)
+	local name = type(link) == "string" and link:match("|h%[(.-)%]|h")
+	if name == "" then name = nil end
+	return name
+end
 -- the key of one row of an item search (ITEM_SEARCH_RESULTS_UPDATED of the game's item key `itemKey`).
--- A search of ONE random bonus (the item key has an itemSuffix, e.g. 14340 "of Shadow Wrath": the game sends it when
--- such an item is opened in its list) gets only listings of that bonus, so they go under that key ("13409:14340").
--- On Forever the item link does NOT carry the bonus where X.KeyFromLink looks (the old suffix field is empty; the bonus
--- is a bonus ID further on, a different number for each strength of it - seen 2026-12-03 in saved links), so the link
--- alone gives the plain item ID: the prices of one bonus then landed in the plain record (where the full scan keeps
--- every bonus of the item together) and the bonus's own record got none.
+-- A search of ONE Wrath / Protection bonus (the item key has its family as itemSuffix, e.g. 14340 "of Shadow Wrath":
+-- the game sends it when such an item is opened in its list) gets only listings of that bonus: all go under that key
+-- ("13409:14340"). Else each row by its own item key / link (X.KeyOfListing: Wrath / Protection rows of a search of
+-- the plain item under their own key, every other bonus under the plain item).
+-- On Forever the item link does NOT carry the bonus number (see X.KeyFromLink, Data.lua).
 function X.KeyOfSearchRow(r, itemKey)
 	local main = keyOf(itemKey)
 	if main and main:find(":", 1, true) then return main end
-	return X.KeyFromLink(r and r.itemLink) or keyOf(r and r.itemKey) or main
+	return X.KeyOfListing(r and r.itemLink, r and r.itemKey) or main
 end
 
 -- [[ names of random-bonus records ]] a browse or search row of a random bonus gets its name ("Tearfall Bracers of
@@ -77,6 +83,7 @@ end
 -- Before this, ~600 "id:suffix" records stayed without a name (Xn's data, 2026-12-03).
 local keyNameWanted = {} -- [item ID] = {[key] = the game's item key (a copy), asked again with it}
 local function keyName(key, info, itemKey)
+	if not (type(key) == "string" and key:find(":", 1, true)) then return end -- (only records of one bonus)
 	local it = X.Items()[key]
 	if not it then return end
 	local name = type(info) == "table" and X.Plain(info.itemName) or nil
@@ -89,6 +96,9 @@ local function keyName(key, info, itemKey)
 		end
 		return
 	end
+	-- a game in another language learns the ending of this bonus (the item key says which one it is)
+	local family = key:match(":(%d+)$")
+	if family then X.LearnBonusEnding(X.KeyID(key), family, name) end
 	-- a name that only lacks the bonus (the plain item name, X.ItemName's stand-in) is replaced by the full one
 	if not it.n or it.n == "" or (it.n ~= name and name:sub(1, #it.n) == it.n) then
 		it.n = name
@@ -182,7 +192,11 @@ local function readRow(i, rows, seen, force)
 	quality = X.QualityFromLink(link) or (hasAll ~= false and quality) or nil
 	if name == "" then name = nil end
 	if (hasAll == false or not name) and not force and not (link and name) then return false end
-	local key = X.KeyFromLink(link) or tostring(itemID)
+	-- the key: "id:family" for a Wrath / Protection bonus, else the plain item (every other bonus goes there too, and
+	-- that record keeps the item's base name, not the name of the bonus read first)
+	local key, bonus = X.KeyFromLink(link)
+	key = key or tostring(itemID)
+	if bonus then name = X.RecordName(key, name, true) end
 	local r = rows[key]
 	if not r then
 		r = {list = {}, name = name, q = quality, owners = {}, bidOnly = 0}
@@ -377,8 +391,12 @@ local function onBrowse()
 		local key = keyOf(r.itemKey)
 		if key and r.minPrice and r.minPrice > 0 then
 			local info = X.Try(C_AuctionHouse.GetItemKeyInfo, r.itemKey)
-			X.Observe(key, t, r.minPrice, r.totalQuantity, info and info.itemName, info and info.quality)
-			if not (info and X.Plain(info.itemName)) then keyName(key, info, r.itemKey) end
+			local name = info and X.Plain(info.itemName)
+			if name == "" then name = nil end
+			-- (a bonus filed under the plain item: that record gets the base name, not this bonus's)
+			name = X.RecordName(key, name, hasBonus(r.itemKey))
+			X.Observe(key, t, r.minPrice, r.totalQuantity, name, info and info.quality)
+			keyName(key, info, r.itemKey) -- (a Wrath / Protection record: its name later when there is none yet; the ending learned)
 		end
 	end
 	X.Debounce("browse", 0.5, function() X.Fire("XNAH_PRICES") end)
@@ -404,7 +422,7 @@ X.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
 	if type(itemKey) ~= "table" then return end
 	if not X.Try(C_AuctionHouse.HasFullItemSearchResults, itemKey) then return end -- wait for the whole list
 	local n = X.Try(C_AuctionHouse.GetNumItemSearchResults, itemKey) or 0
-	local byKey = {}
+	local byKey, names, bonus = {}, {}, {}
 	for i = 1, n do
 		local r = X.Try(C_AuctionHouse.GetItemSearchResultInfo, itemKey, i)
 		if r and r.buyoutAmount and r.buyoutAmount > 0 then
@@ -412,13 +430,23 @@ X.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
 			byKey[key] = byKey[key] or {}
 			-- the buyout here is the price of ONE, also when the auction is a stack (never divide it by the quantity)
 			table.insert(byKey[key], {r.buyoutAmount, r.quantity or 1})
+			-- the name of each key from its rows' links; a row with a random bonus (a weapon / armour piece)
+			if not names[key] then names[key] = linkName(r.itemLink) end
+			if not bonus[key] then bonus[key] = hasBonus(r.itemKey) or select(2, X.KeyFromLink(r.itemLink)) == true end
 		end
 	end
 	local info = X.Try(C_AuctionHouse.GetItemKeyInfo, itemKey)
 	local main = keyOf(itemKey)
 	for key, list in pairs(byKey) do
-		local it = recordList(key, list, info and info.itemName, info and info.quality)
-		if it and key == main and not (info and X.Plain(info.itemName)) then keyName(key, info, itemKey) end
+		local name = names[key]
+		if key == main then
+			name = info and X.Plain(info.itemName)
+			if name == "" then name = nil end
+		end
+		-- (a plain record holding bonuses gets the base name, never one bonus's name)
+		name = X.RecordName(key, name, bonus[key] or (key == main and hasBonus(itemKey)))
+		local it = recordList(key, list, name, info and info.quality)
+		if it and key == main then keyName(key, info, itemKey) end
 	end
 	if n == 0 and main then X.RecordGone(main, X.Now()) end
 	if main then byKey[main] = byKey[main] or {} end

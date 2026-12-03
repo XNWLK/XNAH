@@ -22,12 +22,12 @@ local function setup(old)
 	local X = W.start()
 	if old then X.S().listClickSearch = false end
 	history(X, "2589", 50, 40, "Linen Cloth")
-	history(X, "15210:-19", 50000, 60000, "Raider Shortsword of the Bear")
+	history(X, "15210:14340", 50000, 60000, "Raider Shortsword of Shadow Wrath")
 	history(X, "4306", 1000, 900, "Silk Cloth")
-	for _, key in ipairs({"2589", "15210:-19", "4306"}) do X.SetWatched(key, true) end
+	for _, key in ipairs({"2589", "15210:14340", "4306"}) do X.SetWatched(key, true) end
 	W.list(2589, 40, 20, 3)
 	W.list(4306, 900, 20, 2)
-	W.list(15210, 60000, 1, 1, nil, -19)
+	W.list(15210, 60000, 1, 1, nil, 14340)
 	W.ahWindow()
 	W.openAH()
 	W.advance(0.5)
@@ -156,7 +156,7 @@ end)
 
 T.scene("45 secure search: on an item's page the game goes back to its list; on the Sell tab the name is said", function()
 	local X, panel, f = setup()
-	W.ahRows("browse", {W.ahBrowseResult(15210, 60000, 1, -19)})
+	W.ahRows("browse", {W.ahBrowseResult(15210, 60000, 1, 14340)})
 	W.ahClickRow(1)
 	T.check("the game's window on an item's page", f.displayMode.name, "ItemBuy")
 	clear(f.calls) clear(f.gameCalls)
@@ -184,9 +184,9 @@ T.scene("45 secure search: on an item's page the game goes back to its list; on 
 	-- gear with a suffix: its full name
 	f:SetDisplayMode(W.env.AuctionHouseFrameDisplayMode.Buy)
 	W.advance(1)
-	c = onRow(X, rowOf(panel, "15210:-19"))
+	c = onRow(X, rowOf(panel, "15210:14340"))
 	dbl(c)
-	T.check("suffix: its full name searched", (W.browseQueries[2] or {}).searchString, "Raider Shortsword of the Bear")
+	T.check("suffix: its full name searched", (W.browseQueries[2] or {}).searchString, "Raider Shortsword of Shadow Wrath")
 	T.check("no errors", #W.errors, 0)
 end)
 
@@ -246,7 +246,7 @@ T.scene("45 secure search: right-click and dragging still work through the secur
 	local function gapY(g) return (tbl:GetTop() - 2 - g * tbl.rowH) * tbl:GetEffectiveScale() end
 	local x = 30 * tbl:GetEffectiveScale()
 	local function order() local t = {} for i, r in ipairs(tbl.items) do t[i] = r.key end return table.concat(t, ",") end
-	T.check("at first", order(), "2589,15210:-19,4306")
+	T.check("at first", order(), "2589,15210:14340,4306")
 	-- right-click: the item menu, nothing pressed
 	local c = onRow(X, tbl.rows[1])
 	if not c then T.ok("a secure button", false) return end
@@ -281,7 +281,7 @@ T.scene("45 secure search: right-click and dragging still work through the secur
 	T.ok("the secure button moved to the row under the mouse", c:IsShown())
 	W.hover(c)
 	W.advance(0.1)
-	T.check("dropped: moved", order(), "15210:-19,4306,2589")
+	T.check("dropped: moved", order(), "15210:14340,4306,2589")
 	T.check("dropped: not a click (the item shown stays)", X.UI.itemKey, "4306")
 	T.check("dropped: nothing pressed, no search", #W.secureActions + #W.browseQueries, 0)
 	T.ok("still there", c:IsShown())
@@ -483,14 +483,14 @@ T.scene("45 click search: no search when the game's list or the item's page alre
 	T.check("a search on its way: no second search", #W.browseQueries, 2)
 	-- its page is open in the game's window: a click only picks
 	W.advance(1.5)
-	W.ahRows("browse", {W.ahBrowseResult(15210, 60000, 1, -19)})
+	W.ahRows("browse", {W.ahBrowseResult(15210, 60000, 1, 14340)})
 	W.ahClickRow(1)
 	T.check("the game's window on the page of the sword", mode(f), "ItemBuy")
 	W.advance(1)
-	c = onRow(X, rowOf(panel, "15210:-19"))
+	c = onRow(X, rowOf(panel, "15210:14340"))
 	actions = #W.secureActions
 	click(c)
-	T.check("its page open: picked", X.UI.itemKey, "15210:-19")
+	T.check("its page open: picked", X.UI.itemKey, "15210:14340")
 	T.check("its page open: no search", #W.browseQueries, 2)
 	T.check("its page open: the page stays", mode(f), "ItemBuy")
 	T.check("its page open: nothing pressed", #W.secureActions - actions, 0)
@@ -566,7 +566,7 @@ T.scene("45 click search: a double-click with a slow answer: the next click open
 	T.check("the next click: its page", f.CommoditiesBuyFrame.itemID, 4306)
 	-- a plain click later (no double-click) never opens a page by itself
 	W.advance(1)
-	c = onRow(X, rowOf(panel, "15210:-19"))
+	c = onRow(X, rowOf(panel, "15210:14340"))
 	click(c)
 	W.advance(1.2)
 	local clicks = W.ahRowClicks

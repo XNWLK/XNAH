@@ -2,7 +2,8 @@
 -- Forever's links do not carry the bonus in the old suffix field (the 7th after "item:"): it is a bonus ID further on
 -- (a different number for each strength of the bonus), while the game's item key has itemSuffix = the bonus (14340).
 -- So the link alone gives the plain item ID. What this means (W.bonusLinks = true in these scenes):
---   - the full scan files every bonus of an item under the plain item ID (unchanged here; Xn decides about that);
+--   - (since the split, tests-51) an "of ... Wrath" / "of ... Protection" bonus has a record of its own from every path
+--     (from a link: by the name's ending), every other bonus goes to the plain item;
 --   - an item search of ONE bonus (the game's own, when such an item is opened in its list, or XNAH's) goes under
 --     that bonus's key ("id:14340"), not the plain record (X.KeyOfSearchRow, Scan.lua; also Buy.lua, Sellers.lua,
 --     Shape.lua) - before, the plain record got the prices of one bonus and the bonus's own record none;
@@ -35,14 +36,18 @@ T.scene("random bonus 49: Forever links - the link gives the plain item, the ite
 	local X = setup()
 	local link = W.link(BRACERS, 14340)
 	T.ok("the stand-in link has a bonus ID and an empty 7th field", link:find("item:96001::::::::60:1490::1:1:13340:", 1, true) ~= nil, link)
-	T.check("X.KeyFromLink: the plain item", X.KeyFromLink(link), "96001")
+	T.check("X.KeyFromLink: Shadow Wrath by the name in the link", X.KeyFromLink(link), "96001:14340")
+	T.check("X.KeyFromLink: the Bandit = the plain item", X.KeyFromLink(W.link(BRACERS, 14330)), "96001")
 	local row = {itemLink = link, itemKey = {itemID = BRACERS, itemSuffix = 14340}}
 	T.check("a row of a search of one bonus: that bonus's key", X.KeyOfSearchRow(row, {itemID = BRACERS, itemLevel = 0, itemSuffix = 14340}), "96001:14340")
-	T.check("a row of a search of the plain item: as its link says", X.KeyOfSearchRow(row, {itemID = BRACERS, itemLevel = 0, itemSuffix = 0}), "96001")
-	T.check("no search key: as its link says", X.KeyOfSearchRow(row, nil), "96001")
-	-- the old link format (the bonus in the 7th field) is read as before
+	T.check("a row of a search of the plain item: its own bonus", X.KeyOfSearchRow(row, {itemID = BRACERS, itemLevel = 0, itemSuffix = 0}), "96001:14340")
+	T.check("no search key: its own bonus", X.KeyOfSearchRow(row, nil), "96001:14340")
+	T.check("a Bandit row of a search of the Bandit: the plain item", X.KeyOfSearchRow({itemLink = W.link(BRACERS, 14330),
+		itemKey = {itemID = BRACERS, itemSuffix = 14330}}, {itemID = BRACERS, itemLevel = 0, itemSuffix = 14330}), "96001")
+	-- the old link format (the bonus in the 7th field): a Wrath / Protection number is its own record, others plain
 	W.bonusLinks = nil
-	T.check("old format link: its bonus", X.KeyOfSearchRow({itemLink = W.link(BRACERS, 14330)}, {itemID = BRACERS, itemSuffix = 0}), "96001:14330")
+	T.check("old format link: of the Bandit = the plain item", X.KeyOfSearchRow({itemLink = W.link(BRACERS, 14330)}, {itemID = BRACERS, itemSuffix = 0}), "96001")
+	T.check("old format link: of Shadow Wrath", X.KeyOfSearchRow({itemLink = W.link(BRACERS, 14340)}, {itemID = BRACERS, itemSuffix = 0}), "96001:14340")
 end)
 
 T.scene("random bonus 49: a search of one bonus goes under its own key, the plain record keeps the full scan", function()
@@ -50,16 +55,21 @@ T.scene("random bonus 49: a search of one bonus goes under its own key, the plai
 	W.openAH()
 	fullScan(X)
 	local plain = X.Items()["96001"]
-	-- the full scan: every bonus under the plain item ID (as on Forever)
+	-- the full scan: Shadow Wrath under its own record, the Bandit under the plain item
 	T.ok("full scan: the plain record", plain and plain.cur, plain)
-	T.check("full scan: all 5 bracers together", plain.cur.qty, 5)
-	T.check("full scan: lowest = the cheapest bonus", plain.cur.min, 5 * G)
-	T.check("full scan: no bonus record", X.Items()["96001:14340"], nil)
-	local t0, name0 = plain.cur.t, plain.n
+	T.check("full scan: the 3 of the Bandit in the plain record", plain.cur.qty, 3)
+	T.check("full scan: lowest of the plain record", plain.cur.min, 5 * G)
+	T.check("full scan: the plain record has the base name", plain.n, "Tearfall Bracers")
+	T.check("full scan: the 2 of Shadow Wrath in their own record", X.Items()["96001:14340"] and X.Items()["96001:14340"].cur.qty, 2)
+	local name0 = plain.n
 	-- a browse of "Tearfall" (as the game's list shows it): one row per bonus, by the item key
 	W.browseLag = 0.2
 	W.env.C_AuctionHouse.SendBrowseQuery({searchString = "tearfall", sorts = {}})
 	W.advance(1)
+	local t0 = plain.cur.t
+	T.check("browse: the Bandit row went to the plain record", plain.cur.qty, 3)
+	T.check("browse: no Bandit record", X.Items()["96001:14330"], nil)
+	T.check("browse: the plain record keeps the base name", plain.n, "Tearfall Bracers")
 	local wrath = X.Items()["96001:14340"]
 	T.ok("browse: the Shadow Wrath record", wrath and wrath.cur, wrath)
 	T.check("browse: its name", wrath and wrath.n, "Tearfall Bracers of Shadow Wrath")
@@ -72,7 +82,7 @@ T.scene("random bonus 49: a search of one bonus goes under its own key, the plai
 	T.check("search: Shadow Wrath listed", wrath.cur.qty, 2)
 	T.ok("search: Shadow Wrath price is new", wrath.cur.t > t0)
 	T.check("plain record: lowest unchanged (not the 50g of one bonus)", plain.cur.min, 5 * G)
-	T.check("plain record: listed unchanged", plain.cur.qty, 5)
+	T.check("plain record: listed unchanged", plain.cur.qty, 3)
 	T.check("plain record: no new price", plain.cur.t, t0)
 	T.check("plain record: its name not changed by the search", plain.n, name0)
 	-- Buy cheapest now / live prices and the sellers of the last search: under the bonus's key too
@@ -85,19 +95,22 @@ T.scene("random bonus 49: a search of one bonus goes under its own key, the plai
 	for i = #W.ah, 1, -1 do if W.ah[i].itemID == BRACERS and W.ah[i].suffix == 14340 then table.remove(W.ah, i) end end
 	search(BRACERS, 14340)
 	T.check("sold out: Shadow Wrath", X.Items()["96001:14340"].cur.qty, 0)
-	T.check("sold out: plain record still has its 5", plain.cur.qty, 5)
+	T.check("sold out: plain record still has its 3", plain.cur.qty, 3)
 	T.check("no errors", #W.errors, 0)
 end)
 
-T.scene("random bonus 49: a search of the plain item files under the plain item as before", function()
+T.scene("random bonus 49: a search of the plain item: Shadow Wrath rows to their record, the rest to the plain item", function()
 	local X = setup()
 	W.openAH()
 	search(BRACERS, 0)
 	local plain = X.Items()["96001"]
 	T.ok("the plain record", plain and plain.cur, plain)
-	T.check("every bonus together", plain and plain.cur.qty, 5)
+	T.check("the Bandit ones in the plain record", plain and plain.cur.qty, 3)
 	T.check("lowest", plain and plain.cur.min, 5 * G)
-	T.check("no bonus record from it", X.Items()["96001:14340"], nil)
+	T.check("the plain record's name: the base name", plain and plain.n, "Tearfall Bracers")
+	local wrath = X.Items()["96001:14340"]
+	T.check("the Shadow Wrath rows in their own record", wrath and wrath.cur.qty, 2)
+	T.check("its name from the rows' links", wrath and wrath.n, "Tearfall Bracers of Shadow Wrath")
 end)
 
 T.scene("random bonus 49: a bonus the game had not loaded gets its name when the game sends it", function()

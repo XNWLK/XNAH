@@ -177,11 +177,8 @@ local function scanAuctions()
 			local secs = exact
 			if type(secs) ~= "number" then secs = BAND_SECS[X.Plain(a.timeLeft) or -1] end
 			if secs then ends[#ends + 1] = now + math.floor(secs) end
-			local key = X.KeyFromLink(X.Plain(a.itemLink))
-			local ik = a.itemKey
-			if not key and ik and ik.itemID then
-				key = (ik.itemSuffix and ik.itemSuffix ~= 0) and (ik.itemID .. ":" .. ik.itemSuffix) or tostring(ik.itemID)
-			end
+			-- (by its item key when that names a Wrath / Protection bonus, else its link: X.KeyOfListing, Data.lua)
+			local key = X.KeyOfListing(X.Plain(a.itemLink), a.itemKey)
 			local qty = X.Plain(a.quantity) or 1
 			if key then items[key] = (items[key] or 0) + qty end
 			seen[#seen + 1] = {id = X.Plain(a.auctionID), key = key, qty = qty, secs = type(exact) == "number" and exact or nil,

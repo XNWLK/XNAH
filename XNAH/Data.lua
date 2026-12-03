@@ -14,9 +14,13 @@
 --   watch = {[key] = true}          the watch list (starred items)
 --   watchOrder = {key, ...}         your order of the tracked list (dragged in the Items view; X.WatchOrder)
 --   cleanup = 3                     the saved data of features taken out was deleted (X.CleanRemoved)
+--   bonusSplit = 1, bonusSplitReport = {counts}, bonusLedger = true   the random-bonus split was done (X.CleanBonuses,
+--     end of this file); realms[...].bonusNames = {[key] = true} records whose names still wait for the game
+--   bonusEndings = {[ending] = family}  Wrath / Protection name endings learned in a game in another language
 -- }
--- An item key is the item ID as text ("2589"), or "id:suffix" for an item with a random bonus ("15210:-19", "of the
--- Bear"): those sell for very different prices.
+-- An item key is the item ID as text ("2589"), or "id:family" for gear with an "of ... Wrath" / "of ... Protection"
+-- random bonus ("13409:14340", "of Shadow Wrath"): those sell for very different prices. Every other random bonus
+-- (of the Bear ...) is kept in the plain record (X.KeyFromLink / X.KeyOfItemKey).
 -- item = {id = 2589, n = "Linen Cloth", q = 1, cur = {t, min, mkt, qty, auc}, h = "scan points", d = "day points",
 --   sh = "seller points", pw = "weekday x time-of-day grid"}
 --   h: one point per scan, kept `keepScanDays` days:  "t,min,mkt,qty,auc;..."  (t in minutes, all numbers in base 36)
@@ -66,6 +70,7 @@ function X.InitDB()
 	end
 	X.db = db
 	X.CleanRemoved(db)
+	X.CleanBonuses(db) -- only Wrath / Protection bonuses have records of their own (the end of this file)
 end
 
 -- [[ after v0.8.1 XNAH became a price and analysis addon ]] once per CLEANUP number: the saved bits that only the removed
@@ -248,7 +253,110 @@ function X.Items()
 end
 
 -- [[ item keys ]]
--- key from an item link: "id" or "id:suffix"
+-- [[ random bonuses: which ones get a record of their own ]] (Xn, 2026-12-03: "Split only Wrath + Protection")
+-- Gear with a random bonus ("Tearfall Bracers of Shadow Wrath") gets a record of its own only for the "of ... Wrath"
+-- and "of ... Protection" bonuses: key "id:family" ("13409:14340"). Every other bonus (of the Bear, of the Bandit, of
+-- Shadow Resistance ...) goes into the item's plain record ("13409"), whichever way XNAH saw it (full scan, the game's
+-- lists and searches, mails, bags, tooltips, Alt-click). The plain record of such an item carries the item's base name
+-- ("Tearfall Bracers"), never the name of one bonus.
+-- The family number is the itemSuffix of the game's item key (the same in every language). Forever's item LINKS do not
+-- carry it: their bonus is a bonus ID further on, a different number for each strength of the bonus ("item:13409:929:
+-- ::::::60:1490::1:1:13062:..." = of Shadow Wrath). So from a link the bonus is known by the end of the item's name -
+-- the endings below are English; a game in another language learns its own from the auction house's lists, where the
+-- item key says the family (X.LearnBonusEnding, saved in XNAHDB.bonusEndings).
+-- Numbers read from Xn's saved prices 2026-12-03 (every named record with one of them ended with that bonus).
+X.BONUS_SPLIT = {
+	[14320] = "of Arcane Protection", [14321] = "of Fire Protection", [14322] = "of Frost Protection",
+	[14323] = "of Nature Protection", [14324] = "of Shadow Protection",
+	[14335] = "of Arcane Wrath", [14336] = "of Fiery Wrath", [14337] = "of Frozen Wrath", [14338] = "of Holy Wrath",
+	[14339] = "of Nature's Wrath", [14340] = "of Shadow Wrath",
+}
+local GEAR_CLASS = {[2] = true, [4] = true} -- the game's item classes Weapon and Armor
+-- a Wrath / Protection family number?
+function X.SplitBonus(family)
+	family = tonumber(family)
+	return family ~= nil and X.BONUS_SPLIT[family] ~= nil
+end
+-- a weapon or a piece of armour (C_Item.GetItemInfoInstant: known without the item being loaded)
+function X.IsGear(id)
+	return id ~= nil and GEAR_CLASS[X.ItemGroup(id) or -1] == true
+end
+-- the item's own name without any bonus ("Tearfall Bracers"), only when the game has it loaded
+function X.BaseName(id)
+	if not id then return nil end
+	local name = C_Item.GetItemNameByID and X.Plain(X.Try(C_Item.GetItemNameByID, id))
+	if type(name) ~= "string" or name == "" then name = X.Plain(X.Try(C_Item.GetItemInfo, id)) end
+	if type(name) ~= "string" or name == "" then return nil end
+	return name
+end
+-- the endings and their family: {{ending, family}, ...} (English built in + learned), worked out once
+local endingList, nameFamily
+local function endings()
+	if endingList then return endingList end
+	endingList, nameFamily = {}, {}
+	local have = {}
+	for family, ending in pairs(X.BONUS_SPLIT) do endingList[#endingList + 1] = {ending, family} have[ending] = true end
+	local learned = X.db and X.db.bonusEndings
+	if type(learned) == "table" then
+		for ending, family in pairs(learned) do
+			if type(ending) == "string" and ending ~= "" and not have[ending] and X.SplitBonus(family) then
+				endingList[#endingList + 1] = {ending, tonumber(family)}
+			end
+		end
+	end
+	return endingList
+end
+-- the Wrath / Protection family a full item name ends with ("Tearfall Bracers of Shadow Wrath" -> 14340), else nil
+function X.BonusOfName(name)
+	if type(name) ~= "string" or name == "" then return nil end
+	local list = endings()
+	local f = nameFamily[name]
+	if f == nil then
+		f = false
+		for i = 1, #list do
+			local e = list[i][1]
+			if #name > #e + 1 and name:sub(-#e) == e and name:sub(-#e - 1, -#e - 1) == " " then f = list[i][2] break end
+		end
+		nameFamily[name] = f
+	end
+	return f or nil
+end
+-- the ending of a family in this game's language (the learned one first), for names put together by XNAH
+function X.BonusEnding(family)
+	family = tonumber(family)
+	local learned = X.db and X.db.bonusEndings
+	if type(learned) == "table" then
+		for ending, f in pairs(learned) do if tonumber(f) == family then return ending end end
+	end
+	local locale = GetLocale and X.Try(GetLocale)
+	if type(locale) == "string" and not locale:find("^en") then return nil end -- (the English ending in another language: no)
+	return X.BONUS_SPLIT[family]
+end
+-- a full name of a Wrath / Protection item seen with its family number (the game's item key): its ending is learned
+-- when it is not one XNAH knows (a game in another language). Needs the base name (loaded).
+function X.LearnBonusEnding(id, family, name)
+	if not X.SplitBonus(family) or type(name) ~= "string" or X.BonusOfName(name) then return false end
+	local base = X.BaseName(id)
+	if not base or #name <= #base + 1 or name:sub(1, #base + 1) ~= base .. " " then return false end
+	X.db.bonusEndings = X.db.bonusEndings or {}
+	X.db.bonusEndings[name:sub(#base + 2)] = tonumber(family)
+	endingList, nameFamily = nil, nil
+	return true
+end
+-- the key of the game's item key {itemID, itemSuffix}: "id:family" for Wrath / Protection, else the plain "id"
+function X.KeyOfItemKey(itemKey)
+	if type(itemKey) ~= "table" then return nil end
+	local id = X.Plain(itemKey.itemID)
+	if type(id) ~= "number" or id <= 0 then return nil end
+	local suffix = tonumber(X.Plain(itemKey.itemSuffix))
+	if suffix and X.SplitBonus(suffix) then return id .. ":" .. suffix end
+	return tostring(id)
+end
+-- key from an item link: "id", or "id:family" for a Wrath / Protection bonus.
+-- second result: true when the link is of a weapon / armour piece with a random bonus (its name then holds that bonus).
+-- A link carries a bonus when it has bonus IDs (Forever) or the old suffix field is set; only then the name's ending
+-- counts, and only for weapons and armour: "Elixir of the Owl" or a fixed-name "... of Shadow Wrath" piece (no bonus in
+-- its link; or its own loaded name is the whole name) stays plain.
 function X.KeyFromLink(link)
 	if type(link) ~= "string" then return nil end
 	local body = link:match("item:([%-%d:]+)")
@@ -257,9 +365,30 @@ function X.KeyFromLink(link)
 	for f in (body .. ":"):gmatch("([^:]*):") do fields[#fields + 1] = f end
 	local id = tonumber(fields[1])
 	if not id then return nil end
+	local plain = tostring(id)
 	local suffix = tonumber(fields[7] or "")
-	if suffix and suffix ~= 0 then return id .. ":" .. suffix end
-	return tostring(id)
+	if suffix == 0 then suffix = nil end
+	if suffix and X.SplitBonus(suffix) then return id .. ":" .. suffix, true end
+	local bonuses = tonumber(fields[13] or "")
+	if not suffix and not (bonuses and bonuses > 0) then return plain, false end
+	if not X.IsGear(id) then return plain, false end
+	local name = link:match("|h%[(.-)%]|h")
+	local family = X.BonusOfName(name)
+	if family and X.BaseName(id) ~= name then return id .. ":" .. family, true end
+	return plain, true
+end
+-- the key of a listing (a search row, your auction): by its item key when that names a Wrath / Protection family (the
+-- same in every language), else by its link, else its item key
+function X.KeyOfListing(link, itemKey)
+	local k = X.KeyOfItemKey(itemKey)
+	if k and k:find(":", 1, true) then return k end
+	return X.KeyFromLink(link) or k
+end
+-- the name a record gets from a listing: a Wrath / Protection record ("id:family") its full name; the plain record of
+-- gear with a random bonus its base name (never one bonus's name; nil while the game has not loaded it)
+function X.RecordName(key, name, bonus)
+	if not bonus or tostring(key):find(":", 1, true) then return name end
+	return X.BaseName(X.KeyID(key))
 end
 function X.KeyID(key)
 	return tonumber((tostring(key):match("^(%-?%d+)")))
@@ -316,6 +445,13 @@ function X.ItemName(key)
 	local id = X.KeyID(key)
 	local name, _, q = X.Try(C_Item.GetItemInfo, id)
 	if name and name ~= "" then
+		-- a Wrath / Protection record: the base name and its bonus ("Tearfall Bracers" + " of Shadow Wrath")
+		local family = tostring(key):match(":(%-?%d+)$")
+		if family then
+			local ending = X.BonusEnding(family)
+			if not ending then return name, q end -- (no name of its own saved: the base name is only shown)
+			name = name .. " " .. ending
+		end
 		if it then it.n, it.q = name, q end
 		return name, q
 	end
@@ -1128,3 +1264,292 @@ function X.Scans(kind)
 	for _, sc in ipairs(all) do if sc.kind == kind then out[#out + 1] = sc end end
 	return out
 end
+
+-- [[ the random-bonus split: cleaning up the saved data ]] (after v0.14.0, Xn: "Split only Wrath + Protection")
+-- Up to v0.14.0 the game's lists made a record "id:suffix" for EVERY random bonus (of the Bear, of the Bandit ...) -
+-- 1-2 days of prices each, while the full scan, mails, bags and tooltips filed every bonus under the plain item. Now
+-- only "of ... Wrath" / "of ... Protection" have records of their own. At every login (cheap; also catches records
+-- that came back with Sync accounts), on every realm:
+--   (a) records "id:suffix" of any other bonus are dropped (their few browse prices cannot be told apart from the
+--       plain record's; when the plain record does not exist, the record becomes it). Whatever pointed at them points
+--       at the plain item from then on: tracked list (and your order), never-suggest list, Compare lists, the ledger's
+--       entries and postings, your characters' bags / bank / mail / auctions and the account bank.
+-- Once (XNAHDB.bonusSplit = BONUS_SPLIT_V), and then while names are missing (a list per realm, r.bonusNames, tried
+-- again a few times a session and at later logins):
+--   (b) the plain record of a weapon / armour piece saved under the name of one bonus ("Tearfall Bracers of Shadow
+--       Wrath", the bonus read first in the last full scan) gets the item's base name ("Tearfall Bracers") - only when
+--       the saved name is that base name and more. Prices are not touched (the mixed history cannot be split).
+--   (c) a Wrath / Protection record without a name (or with only the base name) gets base name + its bonus.
+--   Once too: ledger entries of a Wrath / Protection item filed under the plain item (sale mails give only the name)
+--   move to that item's Wrath / Protection record.
+-- XNAHDB.bonusSplitReport = the counts (shown by /xnah debug, X.BonusSplitText).
+local BONUS_SPLIT_V = 1
+-- "id" of a key "id:suffix" whose bonus is not Wrath / Protection; nil for every other key
+local function plainOf(key)
+	if type(key) ~= "string" then return nil end
+	local id, s = key:match("^(%-?%d+):(%-?%d+)$")
+	if not id or X.SplitBonus(s) then return nil end
+	return id
+end
+X.BonusPlainOf = plainOf -- (tests)
+local function report(db)
+	db.bonusSplitReport = db.bonusSplitReport or {}
+	return db.bonusSplitReport
+end
+local function add(c, k, n) c[k] = (c[k] or 0) + (n or 1) end
+-- {[key] = count} lists (bags ...): the counts of dropped keys added to the plain key; flags (bound ...) just moved
+local function repointCounts(list, c, flags)
+	if type(list) ~= "table" then return end
+	local move = {}
+	for key in pairs(list) do if plainOf(key) then move[#move + 1] = key end end
+	table.sort(move)
+	for _, key in ipairs(move) do
+		local p, v = plainOf(key), list[key]
+		list[key] = nil
+		if not flags and type(v) == "number" then list[p] = (tonumber(list[p]) or 0) + v
+		elseif list[p] == nil then list[p] = v end
+		add(c, "refs")
+	end
+end
+local function repointAll(db, c)
+	-- tracked list (a highest price to buy at is kept), your order, never-suggest list
+	if type(db.watch) == "table" then
+		local move = {}
+		for key in pairs(db.watch) do if plainOf(key) then move[#move + 1] = key end end
+		table.sort(move)
+		for _, key in ipairs(move) do
+			local p, v = plainOf(key), db.watch[key]
+			db.watch[key] = nil
+			if db.watch[p] == nil or (db.watch[p] == true and type(v) == "table") then db.watch[p] = v end
+			add(c, "refs")
+		end
+	end
+	if type(db.watchOrder) == "table" then
+		local out, seen = {}, {}
+		for _, key in ipairs(db.watchOrder) do
+			local k = plainOf(key) or key
+			if k ~= key then add(c, "refs") end
+			if not seen[k] then seen[k] = true out[#out + 1] = k end
+		end
+		db.watchOrder = out
+	end
+	repointCounts(db.ignore, c, true)
+	-- Compare lists: [picked item] = {t, k = {other items}}
+	local lists = type(db.settings) == "table" and db.settings.compareLists
+	if type(lists) == "table" then
+		local move = {}
+		for key in pairs(lists) do if plainOf(key) then move[#move + 1] = key end end
+		table.sort(move)
+		for _, key in ipairs(move) do
+			local p = plainOf(key)
+			if lists[p] == nil then lists[p] = lists[key] end
+			lists[key] = nil
+			add(c, "refs")
+		end
+		for key, e in pairs(lists) do
+			if type(e) == "table" and type(e.k) == "table" then
+				local out, seen = {}, {[key] = true}
+				for _, k in ipairs(e.k) do
+					local k2 = plainOf(k) or k
+					if k2 ~= k then add(c, "refs") end
+					if not seen[k2] then seen[k2] = true out[#out + 1] = k2 end
+				end
+				e.k = out
+			end
+		end
+	end
+	-- your characters (every realm) and the account bank
+	for _, ch in pairs(db.chars or {}) do
+		if type(ch) == "table" then
+			repointCounts(ch.bags, c) repointCounts(ch.bank, c) repointCounts(ch.mail, c) repointCounts(ch.auctions, c)
+			repointCounts(ch.bound, c, true)
+		end
+	end
+	if type(db.warbank) == "table" then repointCounts(db.warbank.items, c) repointCounts(db.warbank.bound, c, true) end
+end
+-- one realm: (a) drop the records of other bonuses, the ledger's keys follow; -> the plain keys that had such records,
+-- how many were dropped
+local function dropOthers(r, c)
+	local items = r.items or {}
+	local drop, ids = {}, {}
+	for key in pairs(items) do if plainOf(key) then drop[#drop + 1] = key end end
+	table.sort(drop)
+	for _, key in ipairs(drop) do
+		local p, it = plainOf(key), items[key]
+		ids[p] = true
+		if items[p] == nil and type(it) == "table" then
+			-- no plain record yet: this one becomes it (its name was one bonus's: the base name comes from the game)
+			it.n = nil
+			items[p] = it
+			add(c, "moved")
+		else
+			add(c, "dropped")
+		end
+		items[key] = nil
+	end
+	local L = r.ledger
+	if type(L) == "table" then
+		for _, kind in ipairs({"sales", "buys", "expired", "cancelled"}) do
+			for _, e in ipairs(type(L[kind]) == "table" and L[kind] or {}) do
+				if type(e) == "table" and plainOf(e.key) then e.key = plainOf(e.key) add(c, "refs") end
+			end
+		end
+		for _, p in pairs(type(L.posts) == "table" and L.posts or {}) do
+			if type(p) == "table" and plainOf(p.k) then p.k = plainOf(p.k) add(c, "refs") end
+		end
+	end
+	return ids, #drop
+end
+-- the records whose names may need the game's base name ((b) and (c)); siblings = plain keys that had bonus records
+local function nameCandidates(r, siblings)
+	local list = r.bonusNames or {}
+	for key, it in pairs(r.items or {}) do
+		if type(it) == "table" then
+			if key:find(":", 1, true) then
+				if not it.n or it.n == "" or not X.BonusOfName(it.n) then list[key] = true end
+			elseif type(it.n) == "string" and (siblings[key] or it.n:find(" of ", 1, true) or X.BonusOfName(it.n)) then
+				list[key] = true
+			end
+		end
+	end
+	r.bonusNames = next(list) and list or nil
+end
+-- (a) at every login (X.InitDB); the name lists the first time. -> the counts of this run
+function X.CleanBonuses(db)
+	db = db or X.db
+	local c = {}
+	local dropped = 0
+	local firstTime = (db.bonusSplit or 0) < BONUS_SPLIT_V
+	for _, r in pairs(db.realms or {}) do
+		if type(r) == "table" then
+			local ids, n = dropOthers(r, c)
+			dropped = dropped + n
+			if firstTime or n > 0 then nameCandidates(r, ids) end
+		end
+	end
+	repointAll(db, c)
+	X.suffixIndex = nil
+	if firstTime then db.bonusSplit = BONUS_SPLIT_V end
+	if firstTime or dropped > 0 or (c.refs or 0) > 0 then
+		local rep = report(db)
+		rep.t = (X.Now and X.Now()) or rep.t
+		for k, v in pairs(c) do add(rep, k, v) end
+		X.bonusSplitNew = true
+	end
+	return c
+end
+-- (b) and (c), and the ledger once: needs the game's item classes and base names (asked for; what is not loaded yet
+-- stays on the list). Sliced (X.Job); done(handled, left) at the end.
+local NAME_SLICE = 150
+local function ledgerToSplit(db, rep)
+	for _, r in pairs(db.realms or {}) do
+		local L = type(r) == "table" and r.ledger
+		if type(L) == "table" then
+			for _, kind in ipairs({"sales", "buys", "expired", "cancelled"}) do
+				for _, e in ipairs(type(L[kind]) == "table" and L[kind] or {}) do
+					local id = type(e) == "table" and type(e.key) == "string" and tonumber(e.key:match("^(%d+)$"))
+					local family = id and X.BonusOfName(e.name)
+					if family and X.IsGear(id) and X.BaseName(id) ~= e.name then
+						e.key = id .. ":" .. family
+						add(rep, "ledger")
+					end
+				end
+			end
+		end
+	end
+	if (rep.ledger or 0) > 0 and X.LedgerForget then X.LedgerForget() end
+end
+local function nameOne(r, key, rep)
+	local it = r.items and r.items[key]
+	local id = type(it) == "table" and (it.id or X.KeyID(key))
+	if not id then return true end -- gone meanwhile
+	if X.ItemGroup(id) == nil then return false end -- the game does not say what it is yet
+	if not X.IsGear(id) then return true end -- not gear: its name is its own ("Elixir of the Owl")
+	local base = X.BaseName(id)
+	if not base then
+		if C_Item.RequestLoadItemDataByID then X.Try(C_Item.RequestLoadItemDataByID, id) end
+		return false
+	end
+	if key:find(":", 1, true) then
+		-- (c) a Wrath / Protection record: base name + its bonus, when it has no full name of its own
+		local ending = X.BonusEnding(key:match(":(%-?%d+)$"))
+		if ending and (not it.n or it.n == "" or it.n == base) then
+			it.n = base .. " " .. ending
+			add(rep, "named")
+			return true, true
+		end
+	elseif type(it.n) == "string" and #it.n > #base + 1 and it.n:sub(1, #base + 1) == base .. " " then
+		-- (b) the plain record under one bonus's name: the base name
+		add(rep, X.BonusOfName(it.n) and "renamedWP" or "renamedOther")
+		it.n = base
+		return true, true
+	end
+	return true
+end
+function X.BonusNamesPass(done)
+	local db = X.db
+	local rep = report(db)
+	if not db.bonusLedger then
+		db.bonusLedger = true
+		ledgerToSplit(db, rep)
+	end
+	local work = {}
+	for _, r in pairs(db.realms or {}) do
+		if type(r) == "table" and type(r.bonusNames) == "table" then
+			for key in pairs(r.bonusNames) do work[#work + 1] = {r, key} end
+		end
+	end
+	local i, handled, changed = 0, 0, false
+	X.Job("bonus names", function()
+		local stop = math.min(#work, i + NAME_SLICE)
+		while i < stop do
+			i = i + 1
+			local r, key = work[i][1], work[i][2]
+			local finished, named = nameOne(r, key, rep)
+			if named then changed = true end
+			if finished then
+				r.bonusNames[key] = nil
+				handled = handled + 1
+			end
+		end
+		return i >= #work
+	end, function()
+		local left = 0
+		for _, r in pairs(db.realms or {}) do
+			if type(r) == "table" and type(r.bonusNames) == "table" then
+				for _ in pairs(r.bonusNames) do left = left + 1 end
+				if not next(r.bonusNames) then r.bonusNames = nil end
+			end
+		end
+		rep.left = left
+		if changed then X.Debounce("names", 2, function() X.Fire("XNAH_PRICES", "names") end) end
+		if done then done(handled, left) end
+	end)
+end
+-- the report in one line (/xnah debug, and a debug line after the login when something was done)
+function X.BonusSplitText()
+	local rep = X.db and X.db.bonusSplitReport
+	if type(rep) ~= "table" then return nil end
+	return string.format("random bonuses (only Wrath / Protection have records of their own): %d records of other " ..
+		"bonuses dropped, %d became the plain record, %d references moved to the plain item, %d ledger entries moved to " ..
+		"their Wrath / Protection record, %d plain records renamed to the base name (%d had a Wrath / Protection name), " ..
+		"%d Wrath / Protection records named, %d names still waiting for the game",
+		rep.dropped or 0, rep.moved or 0, rep.refs or 0, rep.ledger or 0, (rep.renamedWP or 0) + (rep.renamedOther or 0),
+		rep.renamedWP or 0, rep.named or 0, rep.left or 0)
+end
+-- after login: the names, tried up to 3 times this session (20 s apart) while some still wait for the game
+X.On("XNAH_LOGIN", function()
+	local tries = 0
+	local function run()
+		tries = tries + 1
+		X.BonusNamesPass(function(handled, left)
+			if X.bonusSplitNew or handled > 0 then
+				X.bonusSplitNew = nil
+				local text = X.BonusSplitText()
+				if text then X.Debug(text) end
+			end
+			if left > 0 and tries < 3 then X.After(20, run) end
+		end)
+	end
+	X.After(6, run)
+end)

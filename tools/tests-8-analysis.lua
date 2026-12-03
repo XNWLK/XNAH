@@ -181,9 +181,9 @@ T.scene("analysis: walls and reset chances", function()
 	W.listBand(2589, 85, 20, 2, 3, "Wall")
 	W.listBand(2589, 120, 5, 1, 3, "Dear")
 	-- gear with three different prices: no wall
-	W.list(15210, 50000, 1, 1, "Cid", -19)
-	W.list(15210, 60000, 1, 1, "Dan", -19)
-	W.list(15210, 70000, 1, 1, "Eve", -19)
+	W.list(15210, 50000, 1, 1, "Cid", 14340)
+	W.list(15210, 60000, 1, 1, "Dan", 14340)
+	W.list(15210, 70000, 1, 1, "Eve", 14340)
 	scanAt(X)
 	local s = X.Shape("2589")
 	T.ok("Linen: a shape", s ~= nil)
@@ -194,7 +194,7 @@ T.scene("analysis: walls and reset chances", function()
 	T.check("reset: cost", s and s.reset and s.reset.cost, 180)
 	T.near("reset: profit when listed again at the usual price", s and s.reset and s.reset.profit, usual * 0.95 * 3 - 180, 1)
 	T.ok("reset: time", s and s.t ~= nil)
-	local sword = X.Realm().shape["15210:-19"]
+	local sword = X.Realm().shape["15210:14340"]
 	T.ok("sword: no wall, no reset -> not stored", sword == nil or (not sword.wall and not sword.reset), sword)
 	-- the lists
 	local resets = X.Resets()
@@ -235,15 +235,15 @@ T.scene("analysis: sellers from a search", function()
 	W.list(2592, 80, 10, 1, "Big")
 	W.list(2592, 80, 10, 1, "Big")
 	W.list(2592, 90, 5, 2, "Small")
-	W.list(15210, 50000, 1, 2, "Cid", -19)
-	W.list(15210, 60000, 1, 1, "Dan", -19)
-	T.check("search", X.ScanItems({"2592", "15210:-19"}, "test"), true)
+	W.list(15210, 50000, 1, 2, "Cid", 14340)
+	W.list(15210, 60000, 1, 1, "Dan", 14340)
+	T.check("search", X.ScanItems({"2592", "15210:14340"}, "test"), true)
 	W.waitFor(function() return X.scan.state == "idle" end, 30)
 	W.advance(1)
 	local s = X.Shape("2592")
 	T.check("Wool: 3 sellers", s and s.sellers, 3)
 	T.near("Wool: the top seller holds 20 of 30", s and s.topShare, 0.667, 0.001)
-	local g = X.Shape("15210:-19")
+	local g = X.Shape("15210:14340")
 	T.check("sword: 3 sellers", g and g.sellers, 3)
 	T.near("sword: top seller share", g and g.topShare, 0.333, 0.001)
 	-- rows that name only some of their sellers: the others still count
@@ -262,7 +262,7 @@ T.scene("analysis: sellers from a search", function()
 	-- the few sellers list
 	local few = X.FewSellers()
 	local sword
-	for _, r in ipairs(few) do if r.key == "15210:-19" then sword = r end end
+	for _, r in ipairs(few) do if r.key == "15210:14340" then sword = r end end
 	T.check("few sellers list: the sword", sword and sword.sellers, 3)
 end)
 

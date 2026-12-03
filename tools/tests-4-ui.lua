@@ -26,13 +26,13 @@ local function tenDays(X)
 		W.list(2770, 10, 20, 5) W.list(2840, 30, 20, 5) W.list(3576, 40, 20, 5) W.list(2841, 50, 20, 5)
 		W.list(2447, 20, 20, 5) W.list(765, 15, 20, 5) W.list(3371, 50, 20, 5) W.list(118, 10000, 5, 5)
 		W.list(2996, 150, 20, 3) W.list(2575, 5000, 1, 3)
-		W.list(15210, 50000 + day * 1000, 1, 2, "Cid", -19)
+		W.list(15210, 50000 + day * 1000, 1, 2, "Cid", 14340)
 		local t0 = W.NOW
 		T.fullScan(X)
 		if day < 9 then W.advance(86400 - (W.NOW - t0)) end
 	end
 	X.SetWatched("2589", true)
-	X.SetWatched("15210:-19", true)
+	X.SetWatched("15210:14340", true)
 	X.SetWatched(tostring(W.market.byKind.stack[1]), true)
 end
 
@@ -189,7 +189,7 @@ T.scene("ui: every tab, every button, with a 10-day market", function()
 	end
 	viewsOf(X, true)
 	-- the item page for a sword with a suffix and for an item with no prices at all
-	X.UI.ShowItem("15210:-19")
+	X.UI.ShowItem("15210:14340")
 	W.advance(0.5)
 	T.ok("item page: sword", W.screen(frame):find("Raider Shortsword", 1, true) ~= nil)
 	X.UI.ShowItem("2575")

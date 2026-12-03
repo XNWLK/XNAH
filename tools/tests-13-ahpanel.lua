@@ -33,7 +33,7 @@ end
 local function setup()
 	local X = W.start()
 	history(X, "2589", 50, 40, "Linen Cloth")
-	history(X, "15210:-19", 50000, 60000, "Raider Shortsword of the Bear")
+	history(X, "15210:14340", 50000, 60000, "Raider Shortsword of Shadow Wrath")
 	history(X, "4306", 1000, 900, "Silk Cloth")
 	X.SaleRate = function(key) if key == "2589" then return 3.5, 48 end return nil end
 	W.ahWindow()
@@ -48,7 +48,7 @@ T.scene("ah panel: an item picked in the game's auction house window shows in XN
 	T.ok("XNAH's window opened beside the auction house", f and f:IsShown())
 	T.ok("no panel beside the window any more", W.env.XNAHAuctionPanel == nil)
 	-- the game's list: Linen Cloth (stackable) and a sword with a suffix
-	W.ahRows("browse", {W.ahBrowseResult(2589, 40, 300), W.ahBrowseResult(15210, 60000, 1, -19)})
+	W.ahRows("browse", {W.ahBrowseResult(2589, 40, 300), W.ahBrowseResult(15210, 60000, 1, 14340)})
 	W.ahClickRow(1)
 	T.check("the stackable item", X.AHPanel.key, "2589")
 	T.check("the game still opened its listings page", W.ahFrame.displayMode.name, "CommoditiesBuy")
@@ -60,9 +60,9 @@ T.scene("ah panel: an item picked in the game's auction house window shows in XN
 
 	W.ahFrame:SetDisplayMode(W.env.AuctionHouseFrameDisplayMode.Buy)
 	W.ahClickRow(2)
-	T.check("the sword with its suffix", X.AHPanel.key, "15210:-19")
+	T.check("the sword with its suffix", X.AHPanel.key, "15210:14340")
 	T.check("its gear listings page", W.ahFrame.displayMode.name, "ItemBuy")
-	T.check("XNAH shows the sword", X.UI.itemKey, "15210:-19")
+	T.check("XNAH shows the sword", X.UI.itemKey, "15210:14340")
 
 	-- another view in XNAH: picking an item in the game's window brings the Items view back
 	X.UI.Select("market")
@@ -80,7 +80,7 @@ T.scene("ah panel: an item picked in the game's auction house window shows in XN
 	W.ahClickRow(1)
 	W.advance(0.5)
 	T.check("picked again: shown again", X.UI.itemKey, "4306")
-	W.ahRows("browse", {W.ahBrowseResult(2589, 40, 300), W.ahBrowseResult(15210, 60000, 1, -19)})
+	W.ahRows("browse", {W.ahBrowseResult(2589, 40, 300), W.ahBrowseResult(15210, 60000, 1, 14340)})
 
 	-- an item from the bags picked for posting
 	W.ahFrame:SetPostItem({link = W.link(2589), id = 2589})
@@ -95,7 +95,7 @@ T.scene("ah panel: an item picked in the game's auction house window shows in XN
 	-- ... but XNAH's own searches for other items do not move it
 	X.UI.ShowItem("4306")
 	W.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2592)
-	W.fire("ITEM_SEARCH_RESULTS_UPDATED", {itemID = 15210, itemLevel = 0, itemSuffix = -19, battlePetSpeciesID = 0})
+	W.fire("ITEM_SEARCH_RESULTS_UPDATED", {itemID = 15210, itemLevel = 0, itemSuffix = 14340, battlePetSpeciesID = 0})
 	T.check("a search answer for the same item: XNAH stays on its item", X.UI.itemKey, "4306")
 
 	-- XNAH's window closed by hand: a pick is kept for when it opens
@@ -117,7 +117,7 @@ end)
 T.scene("ah panel: extra columns in the game's lists", function()
 	local X = setup()
 	-- the item list: % of usual (from the game's own lowest price) and sells a day
-	W.ahRows("browse", {W.ahBrowseResult(2589, 40, 300), W.ahBrowseResult(15210, 60000, 1, -19), W.ahBrowseResult(2592, 10, 0),
+	W.ahRows("browse", {W.ahBrowseResult(2589, 40, 300), W.ahBrowseResult(15210, 60000, 1, 14340), W.ahBrowseResult(2592, 10, 0),
 		W.ahBrowseResult(424242, 99, 5)})
 	local rows = W.ahLists.browse.ScrollBox.frames
 	T.check("cheaper than usual, sells a day", columns(rows[1]), "80% | 3.5")
@@ -140,7 +140,7 @@ T.scene("ah panel: extra columns in the game's lists", function()
 	T.check("header text", table.concat(htext, " | "), "% usual | a day")
 
 	-- rows are re-used by the game for other items: the columns follow
-	W.ahRows("browse", {W.ahBrowseResult(15210, 25000, 1, -19), W.ahBrowseResult(2589, 50, 300)})
+	W.ahRows("browse", {W.ahBrowseResult(15210, 25000, 1, 14340), W.ahBrowseResult(2589, 50, 300)})
 	T.check("re-used row 1", columns(rows[1]), "50% | -")
 	T.check("re-used row 2", columns(rows[2]), "100% | 3.5")
 	-- a very long name runs under the columns: a darker band
@@ -152,8 +152,8 @@ T.scene("ah panel: extra columns in the game's lists", function()
 	-- the gear listings: % of usual for each auction (buyout of one)
 	W.ahFrame:SetDisplayMode(W.env.AuctionHouseFrameDisplayMode.ItemBuy)
 	W.ahRows("item", {
-		{itemKey = {itemID = 15210, itemLevel = 0, itemSuffix = -19, battlePetSpeciesID = 0}, buyoutAmount = 45000, quantity = 1, auctionID = 1},
-		{itemKey = {itemID = 15210, itemLevel = 0, itemSuffix = -19, battlePetSpeciesID = 0}, bidAmount = 100, quantity = 1, auctionID = 2},
+		{itemKey = {itemID = 15210, itemLevel = 0, itemSuffix = 14340, battlePetSpeciesID = 0}, buyoutAmount = 45000, quantity = 1, auctionID = 1},
+		{itemKey = {itemID = 15210, itemLevel = 0, itemSuffix = 14340, battlePetSpeciesID = 0}, bidAmount = 100, quantity = 1, auctionID = 2},
 	})
 	local irows = W.ahLists.item.ScrollBox.frames
 	T.check("gear listing", columns(irows[1]), "90%")
@@ -195,7 +195,7 @@ T.scene("ah panel: never writes into the game's window", function()
 	-- every table of the game's window that XNAH sees, with the keys it has before XNAH looks at it
 	local watched = {f, f.ItemBuyFrame, f.CommoditiesBuyFrame, f.BrowseResultsFrame, L.browse, L.item, L.commodity,
 		L.browse.ScrollBox, L.item.ScrollBox, L.commodity.ScrollBox, L.browse.tableBuilder, L.browse.HeaderContainer}
-	W.ahRows("browse", {W.ahBrowseResult(2589, 40, 300), W.ahBrowseResult(15210, 60000, 1, -19)})
+	W.ahRows("browse", {W.ahBrowseResult(2589, 40, 300), W.ahBrowseResult(15210, 60000, 1, 14340)})
 	for _, row in ipairs(L.browse.ScrollBox.frames) do
 		watched[#watched + 1] = row
 		for _, c in ipairs(row.cells) do watched[#watched + 1] = c end

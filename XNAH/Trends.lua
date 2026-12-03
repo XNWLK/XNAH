@@ -356,27 +356,14 @@ X.On("XNAH_PRICES", function(kind) if kind ~= "names" then version = version + 1
 -- [[ the smart filter ]] (see the top of this file)
 X.Default("trendsFilter", true)
 local GEAR = {[2] = true, [4] = true} -- the game's item classes Weapon (Enum.ItemClass.Weapon) and Armor
--- Forever's random bonus numbers (the "suffix" of an "id:suffix" key) of the Wrath and Protection bonuses, read from
--- real saved prices 2026-12-03 (every saved name with one of these numbers ended with its bonus): only used for an item
--- saved without the bonus in its name ("Mercurial Cloak", or no name yet)
-local KEEP_SUFFIX = {
-	[14320] = true, [14321] = true, [14322] = true, [14323] = true, [14324] = true, -- of Arcane / Fire / Frost / Nature / Shadow Protection
-	[14335] = true, [14336] = true, [14337] = true, [14338] = true, [14339] = true, [14340] = true, -- of Arcane / Fiery / Frozen / Holy / Nature's / Shadow Wrath
-}
 local REDO_WAIT = 5 -- seconds after the last quality came in before the pages are worked out again
 local unsure = {}   -- [key] = the quality the filter went by (false = none) while the game had not confirmed it
 local asked = {}    -- [item ID] = the game was asked to load it (once a session)
 function X.TrendsFilterOn() return X.S().trendsFilter ~= false end
--- a green "of ... Wrath" / "of ... Protection" item: only items with a random bonus (an "id:suffix" key); by the end of
--- the saved name (what the player sees), else - no bonus in the name - by the bonus number
+-- a green "of ... Wrath" / "of ... Protection" item: since those bonuses have a record of their own ("id:family", and
+-- every other bonus is in the plain record: X.KeyFromLink, Data.lua), by the key's family number alone (X.SplitBonus)
 local function wrathOrProtection(key, it)
-	local suffix = tonumber((tostring(key):match(":(%-?%d+)$")))
-	if not suffix then return false end
-	local name = it and it.n
-	if type(name) == "string" and name:find(" of ", 1, true) then
-		return name:find(" of .+ Wrath$") ~= nil or name:find(" of .+ Protection$") ~= nil
-	end
-	return KEEP_SUFFIX[suffix] == true
+	return X.SplitBonus(tostring(key):match(":(%-?%d+)$"))
 end
 X.TrendsWrathOrProtection = wrathOrProtection -- (tests)
 function X.TrendsLeaveOut(key, it)

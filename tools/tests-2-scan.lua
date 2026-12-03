@@ -4,8 +4,8 @@
 local function handMade()
 	W.list(2589, 50, 20, 3, "Ann")      -- 3 stacks of 20 Linen Cloth at 50c each
 	W.list(2589, 60, 5, 2, "Bob")       -- 2 stacks of 5 at 60c each
-	W.list(15210, 50000, 1, 1, "Cid", -19) -- Raider Shortsword of the Bear, 5g
-	W.list(15210, 60000, 1, 1, "Dan", -19)
+	W.list(15210, 50000, 1, 1, "Cid", 14340) -- Raider Shortsword of Shadow Wrath, 5g
+	W.list(15210, 60000, 1, 1, "Dan", 14340)
 	W.list(15210, 30000, 1, 1, "Eve", -5)  -- of the Monkey, 3g
 	W.items[2770].uncached = true       -- Copper Ore: the game has not loaded it yet
 	W.list(2770, 12, 20, 4, "Fay")
@@ -49,10 +49,11 @@ T.scene("scan: full scan of 5,000+ auctions, read in slices", function()
 		if not it or not it.cur.min or math.abs(it.cur.min - expect) > 0.01 then wrong = wrong + 1 end
 	end
 	T.check("lowest price of one right for all " .. checked .. " stackable items", wrong, 0)
-	-- random suffixes are told apart
-	T.check("sword of the Bear: lowest", X.Items()["15210:-19"].cur.min, 50000)
-	T.check("sword of the Monkey: lowest", X.Items()["15210:-5"].cur.min, 30000)
-	T.check("sword of the Bear: name", X.Items()["15210:-19"].n, "Raider Shortsword of the Bear")
+	-- random suffixes: Shadow Wrath told apart, the Monkey in the plain record
+	T.check("sword of the Bear: lowest", X.Items()["15210:14340"].cur.min, 50000)
+	T.check("sword of the Monkey: in the plain sword record (only Wrath / Protection have their own)", X.Items()["15210"] and X.Items()["15210"].cur.min, 30000)
+	T.check("sword of the Monkey: no record of its own", X.Items()["15210:-5"], nil)
+	T.check("sword of the Bear: name", X.Items()["15210:14340"].n, "Raider Shortsword of Shadow Wrath")
 	-- not loaded at first: loaded on the retry
 	T.ok("Copper Ore (not loaded at first) recorded", X.Items()["2770"] ~= nil)
 	T.check("Copper Ore: price", X.Items()["2770"] and X.Items()["2770"].cur.min, 12)
@@ -102,7 +103,7 @@ T.scene("scan: if the full scan gave prices of ONE (switch)", function()
 	T.ok("scan finished", T.fullScan(X))
 	local lin = X.Items()["2589"].cur
 	T.check("per-unit buyouts: Linen comes out 20 times too low (50c / 20)", lin.min, 2.5)
-	T.check("single items are not affected", X.Items()["15210:-19"].cur.min, 50000)
+	T.check("single items are not affected", X.Items()["15210:14340"].cur.min, 50000)
 	T.note("full scan buyout per unit (if Forever does that): Linen Cloth would read " .. lin.min .. "c instead of 50c")
 end)
 
@@ -162,7 +163,7 @@ T.scene("scan: watch list - commodities, gear, a random suffix, a search with no
 	handMade()
 	W.list(2589, 45, 2, 1, "Gil") -- a cheaper few
 	X.SetWatched("2589", true)
-	X.SetWatched("15210:-19", true)
+	X.SetWatched("15210:14340", true)
 	X.SetWatched("2592", true)      -- Wool Cloth: the server never answers
 	X.SetWatched("15248", true)     -- Gleaming Claymore: none listed
 	W.searchDrop[2592] = true
@@ -177,20 +178,21 @@ T.scene("scan: watch list - commodities, gear, a random suffix, a search with no
 	T.check("Linen: lowest (commodity search, price of one)", lin and lin.cur.min, 45)
 	T.check("Linen: quantity", lin and lin.cur.qty, 72)
 	T.check("Linen: market value", lin and lin.cur.mkt, 50)
-	local bear = X.Items()["15210:-19"]
+	local bear = X.Items()["15210:14340"]
 	T.check("sword of the Bear: lowest", bear and bear.cur.min, 50000)
 	T.check("sword of the Bear: 2 auctions", bear and bear.cur.auc, 2)
-	T.check("sword of the Monkey not searched", X.Items()["15210:-5"], nil)
+	T.check("the plain sword (Monkey) not searched", X.Items()["15210"], nil)
 	T.check("Wool Cloth: nothing recorded", X.Items()["2592"], nil)
 	T.check("Claymore: nothing recorded (never seen)", X.Items()["15248"], nil)
 	local log = X.Realm().scans
 	T.check("scan logged", log[#log] and log[#log].kind, "tracked items")
 	T.check("scan logged: 4 items", log[#log] and log[#log].items, 4)
 	T.ok("chat says done", #W.said("scan done: 4 items") == 1, W.lastSaid())
-	-- the base key of a sword finds every suffix and records each apart
+	-- the base key of a sword finds every suffix: Shadow Wrath under its own record, the Monkey under the plain sword
 	T.check("one item search", X.ScanItems({"15210"}, "one item"), true)
 	W.waitFor(function() return X.scan.state == "idle" end, 20)
-	T.check("base key: Monkey recorded too", X.Items()["15210:-5"] and X.Items()["15210:-5"].cur.min, 30000)
+	T.check("base key: Monkey recorded under the plain sword", X.Items()["15210"] and X.Items()["15210"].cur.min, 30000)
+	T.check("base key: Shadow Wrath rows under their own record", X.Items()["15210:14340"] and X.Items()["15210:14340"].cur.min, 50000)
 	-- the Claymore sold out after being seen: an empty answer marks it
 	X.Record("15248", X.Now() - 600, 90000, 90000, 1, 1)
 	X.ScanItems({"15248"})
@@ -204,7 +206,7 @@ T.scene("scan: watch list - commodities, gear, a random suffix, a search with no
 	W.waitFor(function() return X.scan.state == "idle" end, 20)
 	T.check("commodity empty answer: sold out", X.Items()["2589"].cur.qty, 0)
 	-- closing the auction house stops a watch scan
-	X.ScanItems({"2589", "15210:-19", "15248"})
+	X.ScanItems({"2589", "15210:14340", "15248"})
 	W.closeAH()
 	T.check("watch scan stopped on close", X.scan.state, "idle")
 end)

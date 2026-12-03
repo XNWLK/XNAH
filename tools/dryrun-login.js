@@ -43,6 +43,8 @@ const report = run(`
   W.advance(10)
   local out = {}
   out[#out + 1] = "realm key after login: " .. tostring(X.realmKey) .. "  (remembered: " .. tostring(X.db.lastRealm) .. ")"
+  -- the random-bonus split's cleanup (Data.lua; the stand-in does not know the game's items, so names wait here)
+  if X.BonusSplitText then out[#out + 1] = tostring(X.BonusSplitText()) end
   local keys = {}
   for k in pairs(X.db.realms) do keys[#keys + 1] = k end
   table.sort(keys)

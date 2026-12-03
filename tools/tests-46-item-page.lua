@@ -20,12 +20,12 @@ local function setup(old)
 	local X = W.start()
 	if old then X.S().listClickSearch = false end
 	history(X, "2589", 50, 40, "Linen Cloth")
-	history(X, "15210:-19", 50000, 60000, "Raider Shortsword of the Bear")
+	history(X, "15210:14340", 50000, 60000, "Raider Shortsword of Shadow Wrath")
 	history(X, "4306", 1000, 900, "Silk Cloth")
-	for _, key in ipairs({"2589", "15210:-19", "4306"}) do X.SetWatched(key, true) end
+	for _, key in ipairs({"2589", "15210:14340", "4306"}) do X.SetWatched(key, true) end
 	W.list(2589, 40, 20, 3)
 	W.list(4306, 900, 20, 2)
-	W.list(15210, 60000, 1, 1, nil, -19)
+	W.list(15210, 60000, 1, 1, nil, 14340)
 	W.ahWindow()
 	W.openAH()
 	W.advance(0.5)
@@ -101,7 +101,7 @@ T.scene("46 item page, setting off: after the search a click opens the item's pa
 	T.check("double-click on its open page: the page stays", mode(f), "CommoditiesBuy")
 	-- from that page, a double-click on another item: the game's Search (back to its list), then a click opens it
 	W.advance(1)
-	local c2 = onRow(X, rowOf(panel, "15210:-19"))
+	local c2 = onRow(X, rowOf(panel, "15210:14340"))
 	dbl(c2)
 	T.check("another item from a page: the game searched", (W.browseQueries[2] or {}).byGame, true)
 	T.check("another item from a page: back on the game's list", mode(f), "Buy")
@@ -109,7 +109,7 @@ T.scene("46 item page, setting off: after the search a click opens the item's pa
 	T.check("the line about the click is said only once", #W.said(HINT), 1)
 	click(c2)
 	T.check("gear: its page (single auctions)", mode(f), "ItemBuy")
-	T.check("gear: the page of that item and suffix", f.ItemBuyFrame.itemKey and (f.ItemBuyFrame.itemKey.itemID .. ":" .. f.ItemBuyFrame.itemKey.itemSuffix), "15210:-19")
+	T.check("gear: the page of that item and suffix", f.ItemBuyFrame.itemKey and (f.ItemBuyFrame.itemKey.itemID .. ":" .. f.ItemBuyFrame.itemKey.itemSuffix), "15210:14340")
 	T.check("no buying, posting or cancelling", #W.restrictedCalls, 0)
 	T.check("nothing refused by the game", table.concat(W.blocked, ", "), "")
 	T.check("no errors", #W.errors, 0)
@@ -318,7 +318,7 @@ T.scene("46 /xnah dc: one fact per line, the setting, what a click does now, the
 		T.ok("dc after: " .. part, has(text, part), text)
 	end
 	-- the row's own double-click on an item's page (the old way): the reason and what happened
-	W.ahRows("browse", {W.ahBrowseResult(15210, 60000, 1, -19)})
+	W.ahRows("browse", {W.ahBrowseResult(15210, 60000, 1, 14340)})
 	W.ahClickRow(1)
 	W.advance(1)
 	W.enterCombat()
@@ -330,7 +330,7 @@ T.scene("46 /xnah dc: one fact per line, the setting, what a click does now, the
 	text = chatSince(n)
 	T.ok("dc: the old way, in combat", has(text, "way: old way - in combat"), text)
 	T.ok("dc: what the old way found", has(text, "shows ItemBuy, not its list"), text)
-	T.ok("dc: the page shown", has(text, "the page shown is of: Raider Shortsword of the Bear"), text)
+	T.ok("dc: the page shown", has(text, "the page shown is of: Raider Shortsword of Shadow Wrath"), text)
 	-- on: a line for each double-click; off: none
 	slash("dc on")
 	T.check("dc on: said", #W.said("click lines on"), 1)

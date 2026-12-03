@@ -22,14 +22,10 @@ local A = {}
 X.AHPanel = A
 local GREY = "|cff999999"
 
--- [[ item keys ]] the game's item key {itemID, itemSuffix, ...} -> XNAH's key ("2589" or "15210:-19")
+-- [[ item keys ]] the game's item key {itemID, itemSuffix, ...} -> XNAH's key ("2589", or "13409:14340" for a
+-- Wrath / Protection bonus; every other bonus = the plain item: X.KeyOfItemKey, Data.lua)
 local function keyOf(ik)
-	if type(ik) ~= "table" then return nil end
-	local id = X.Plain(ik.itemID)
-	if type(id) ~= "number" or id <= 0 then return nil end
-	local suffix = X.Plain(ik.itemSuffix)
-	if type(suffix) == "number" and suffix ~= 0 then return id .. ":" .. suffix end
-	return tostring(id)
+	return X.KeyOfItemKey(ik)
 end
 A.KeyOf = keyOf
 
@@ -114,7 +110,8 @@ local function rowItem(kind, d)
 	elseif kind == "item" then
 		-- the buyout of an item search row is already the price of ONE (also for a stack)
 		local buyout = X.Plain(d.buyoutAmount)
-		return keyOf(d.itemKey), (type(buyout) == "number" and buyout > 0) and buyout or nil
+		-- (by its item key, else its link: a Wrath / Protection row of a search of the plain item has its own record)
+		return X.KeyOfListing(X.Plain(d.itemLink), d.itemKey), (type(buyout) == "number" and buyout > 0) and buyout or nil
 	elseif kind == "commodity" then
 		local id = X.Plain(d.itemID)
 		return type(id) == "number" and tostring(id) or nil, X.Plain(d.unitPrice)

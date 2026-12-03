@@ -34,14 +34,14 @@ local KEYS = {
 	["95010:14321"] = {"Mercurial Cloak of Fire Protection", false},
 	["95010:14330"] = {"Mercurial Cloak of the Bandit", "green gear"},
 	["95011:14340"] = {"Jade Bracers", false},                     -- saved under the plain name: known by its bonus number
-	["95012:99999"] = {"Runed Ring of Frozen Wrath", false},       -- a bonus number not in the list: known by the name
+	["95012:99999"] = {"Runed Ring of Frozen Wrath", "green gear"}, -- a bonus number not Wrath / Protection: the number decides (the split)
 	["95013"] = {"Plain Green Boots", "green gear"},
 	["95014"] = {"Test Essence", false},
 	["95015"] = {"Blue Helm", false},
 	["95016"] = {"Pattern: Test Gloves", false},
 	["95019:14340"] = {"Worn Sash of Shadow Wrath", "white gear"}, -- white: the Wrath exception is for green only
 	["95021"] = {"Gloves of Shadow Wrath", "green gear"},          -- no random bonus at all: left out
-	["95023:14340"] = {"Odd Cloak of the Bandit", "green gear"},   -- the name says Bandit: the name wins over the number
+	["95023:14340"] = {"Odd Cloak of the Bandit", false},          -- a Wrath number: kept (since the split the number decides)
 }
 local KEPT, LEFT = 8, 7
 
@@ -88,10 +88,10 @@ T.scene("trends filter 48: the rule, item by item", function()
 		T.check(key .. ": kept or not", X.TrendsKeep(key), not want)
 	end
 	T.ok("Wrath / Protection: by the bonus number", X.TrendsWrathOrProtection("95011:14340", X.Items()["95011:14340"]))
-	T.ok("Wrath / Protection: by the name", X.TrendsWrathOrProtection("95012:99999", X.Items()["95012:99999"]))
+	T.ok("not: a Wrath name with another number (the number decides)", not X.TrendsWrathOrProtection("95012:99999", X.Items()["95012:99999"]))
 	T.ok("not: of the Bandit", not X.TrendsWrathOrProtection("95010:14330", X.Items()["95010:14330"]))
 	T.ok("not: no random bonus", not X.TrendsWrathOrProtection("95021", X.Items()["95021"]))
-	T.ok("not: a Wrath number but the name says of the Bandit", not X.TrendsWrathOrProtection("95023:14340", X.Items()["95023:14340"]))
+	T.ok("a Wrath number: kept whatever the name says", X.TrendsWrathOrProtection("95023:14340", X.Items()["95023:14340"]))
 	T.ok("no name yet: by the number", X.TrendsWrathOrProtection("95011:14340", {id = 95011}))
 	T.ok("an item the game does not know: kept", X.TrendsLeaveOut("123456", {id = 123456}) == nil)
 	-- the setting off: everything kept (the rule itself still says why)
