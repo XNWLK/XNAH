@@ -290,6 +290,7 @@ end)
 
 T.scene("tooltip: a stack in the bags, vendor-only items, suffixes", function()
 	local X = W.start()
+	W.alt = true -- XNAH's lines show while Alt is held (the default; tests-54 checks the rest)
 	W.list(2589, 50, 20, 5)
 	W.list(15210, 50000, 1, 2, "Cid", 14340)
 	W.openAH()

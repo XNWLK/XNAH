@@ -190,11 +190,13 @@ T.scene("bonus split 51: mails, the ledger, bags, tooltips and Alt-click", funct
 	T.check("bags: the Bear under the plain item", c.bags["96101"], 1)
 	T.check("bags: no Bear key", c.bags["96101:14302"], nil)
 	T.check("bags: the elixirs", c.bags["96103"], 3)
-	-- tooltips: each with its own price
+	-- tooltips: each with its own price (XNAH's lines show while Alt is held, tests-54)
+	W.alt = true
 	local text = W.tipText(W.hoverItem(BRACERS, 0, 1, 1, 14340))
 	T.ok("tooltip of Shadow Wrath: 50g", text:find("50g", 1, true) ~= nil, text)
 	text = W.tipText(W.hoverItem(BRACERS, 0, 2, 1, 14302))
 	T.ok("tooltip of the Bear: the plain record's 5g", text:find("5g", 1, true) ~= nil and text:find("50g", 1, true) == nil, text)
+	W.alt = false
 	-- Alt-click
 	W.alt = true
 	W.env.HandleModifiedItemClick(W.link(BRACERS, 14340))

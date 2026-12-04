@@ -97,7 +97,7 @@ Also:
 - **Welcome back**: at login, how many of your auctions ran out and how much gold waits in your mailboxes; at the
   mailbox, what sold, came back or was bought since you were last there.
 - **Tooltips**: lowest price, market value, averages and trend, vendor prices, crafting cost, sales speed, disenchant
-  value and your own trades on every item.
+  value and your own trades on every item - while you hold Alt (Settings: Always, Only while Alt is held or Never).
 - **Quick search**: the Find box for any item or recipe; Alt-click any item (bags, chat, loot) to show it in XNAH.
   Lists remember their sorting and can be copied as text. Drag the window's corner to make it bigger or smaller.
 

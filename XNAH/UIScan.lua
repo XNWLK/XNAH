@@ -272,9 +272,28 @@ end
 -- the lines XNAH adds to item tooltips, alt-click, items never suggested
 local function buildTipSettings(s, binds, c)
 	c.title("Item tooltips", -386)
-	local get, set = boolSetting("tooltip")
-	c.check(10, -408, "Show XNAH prices on item tooltips", get, set)
-	get, set = boolSetting("tipVendor")
+	-- when the lines show (Tooltip.lua: X.TooltipMode / X.SetTooltipMode, settings tooltip + tipAlt)
+	local ml = K.Label(s, "Item tooltips: show XNAH's lines")
+	ml:SetPoint("TOPLEFT", 12, -412)
+	local mode = K.Button(s, "", 170, 22, function(self)
+		local items = {}
+		for _, m in ipairs(X.TOOLTIP_MODES) do
+			items[#items + 1] = {text = m.text, checked = X.TooltipMode() == m.key, func = function()
+				X.SetTooltipMode(m.key)
+				UI.Refresh(true)
+			end}
+		end
+		K.Menu(self, items)
+	end)
+	mode:SetPoint("LEFT", ml, "RIGHT", 10, 0)
+	s.tipMode = mode
+	K.Tooltip(mode, "Item tooltips: show XNAH's lines",
+		"Only while Alt is held: item tooltips show nothing from XNAH until you hold Alt. Hold Alt while you point at " ..
+		"an item (or press it while the tooltip is up) and the XNAH lines appear; let go and they go away.\n" ..
+		"Always: on every item tooltip.\nNever: not at all.\n" ..
+		"The tick boxes below pick which lines there are.")
+	binds[#binds + 1] = function() mode:SetText(X.TooltipModeText()) end
+	local get, set = boolSetting("tipVendor")
 	c.check(30, -432, "Vendor prices", get, set)
 	get, set = boolSetting("tipCraft")
 	c.check(30, -456, "Crafting cost and profit", get, set)
@@ -289,7 +308,9 @@ local function buildTipSettings(s, binds, c)
 	get, set = boolSetting("tipDE")
 	c.check(290, -480, "Disenchant value", get, set)
 	get, set = boolSetting("quickAltClick")
-	c.check(10, -538, "Alt-click an item (bags, chat, loot) to show it in XNAH", get, set)
+	c.check(10, -538, "Alt-click an item (bags, chat, loot) to show it in XNAH", get, set,
+		"Alt + left-click. Alt + right-click stays the game's (use the item, sell it to a vendor), so holding Alt to " ..
+		"read XNAH's tooltip lines never opens XNAH by itself.")
 	-- items you said never to suggest buying (right-click an item): click one to have it suggested again
 	local hidden = K.Button(s, "", 260, 22, function(self)
 		local items = {{text = "Never suggested as a buy (click to allow again)", isTitle = true}}
