@@ -1,5 +1,6 @@
 // Makes the GitHub release for the newest version in CHANGELOG.md: the tag vX.Y.Z on the pushed commit, that
-// version's notes as its text, and XNAH-X.Y.Z.zip (the addon's folder, ready to unzip into the game's AddOns folder).
+// version's notes as its text, and XNAH-X.Y.Z.zip (the addon's two folders, XNAH and its companion XNAH_Backup, ready
+// to unzip into the game's AddOns folder).
 // Needs git and the GitHub command line tool (gh), signed in.
 //   node tools/release.js --dry   shows the tag, the commit and the notes; changes nothing
 //   node tools/release.js         makes the release
@@ -19,7 +20,7 @@ const body = m[2].trim().split('\n').reduce((out, line) => {
   if (/^\s+\S/.test(line) && out.length && !/^\s*[-*] /.test(line)) out[out.length - 1] += ' ' + line.trim(); else out.push(line);
   return out;
 }, []).join('\n') +
-  '\n\n**Install:** unzip `XNAH-' + version + '.zip` into `World of Warcraft\\_forever_\\Interface\\AddOns` (over the old folder, if there is one), restart the game, type `/xnah`.' +
+  '\n\n**Install:** unzip `XNAH-' + version + '.zip` into `World of Warcraft\\_forever_\\Interface\\AddOns` (it holds two folders, `XNAH` and `XNAH_Backup`; over the old ones, if there are), restart the game, type `/xnah`.' +
   ' · [Full changelog](https://github.com/' + REPO + '/blob/main/CHANGELOG.md)\n';
 
 const head = sh('git', ['rev-parse', 'HEAD']);
@@ -27,12 +28,15 @@ const remote = sh('git', ['ls-remote', 'origin', 'refs/heads/main']).split(/\s+/
 if (head !== remote) throw new Error('GitHub main (' + (remote || 'none').slice(0, 7) + ') is not the local HEAD (' + head.slice(0, 7) + '): push first.');
 const toc = (sh('git', ['show', head + ':XNAH/XNAH.toc']).match(/^## Version:\s*(\S+)/m) || [])[1];
 if (toc !== version) throw new Error('CHANGELOG.md says ' + version + ', the addon\'s .toc says ' + toc + '.');
+const ctoc = (sh('git', ['show', head + ':XNAH_Backup/XNAH_Backup.toc']).match(/^## Version:\s*(\S+)/m) || [])[1];
+if (ctoc !== version) throw new Error('CHANGELOG.md says ' + version + ', XNAH_Backup\'s .toc says ' + ctoc + ' (both .toc files carry the version).');
 if (sh('git', ['ls-remote', '--tags', 'origin', 'refs/tags/' + tag])) throw new Error('Tag ' + tag + ' exists on GitHub already: nothing to do (a new release needs a new "## vX.Y.Z" entry in CHANGELOG.md).');
 
 console.log('tag     ' + tag + '\ncommit  ' + head.slice(0, 7) + '\n--- notes ---\n' + body + '-------------');
 if (dry) { console.log('dry run: nothing created'); process.exit(0); }
 const zip = path.join(os.tmpdir(), 'XNAH-' + version + '.zip'), file = path.join(os.tmpdir(), 'xnah-release-notes.md');
-sh('git', ['archive', '--format=zip', '--prefix=XNAH/', '-o', zip, head + ':XNAH']);
+// both folders at the top of the zip: XNAH/... and XNAH_Backup/...
+sh('git', ['archive', '--format=zip', '-o', zip, head, 'XNAH', 'XNAH_Backup']);
 fs.writeFileSync(file, body);
 console.log(sh('gh', ['release', 'create', tag, zip, '-R', REPO, '--target', head, '--title', 'XNAH ' + version, '--notes-file', file]));
 console.log('with ' + path.basename(zip) + ' (' + fs.statSync(zip).size + ' bytes)');

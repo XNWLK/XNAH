@@ -57,6 +57,14 @@ for (const f of files) {
   run(`W.source(${JSON.stringify(f)}, __src)`, '=src');
 }
 run(`W.addonFiles({${files.map(f => JSON.stringify(f)).join(',')}})`, '=files');
+// the companion addon XNAH_Backup (load on demand: its files run only when XNAH loads it, world.lua)
+{
+  const dir = path.join(ROOT, 'XNAH_Backup');
+  const ctoc = fs.existsSync(path.join(dir, 'XNAH_Backup.toc')) ? fs.readFileSync(path.join(dir, 'XNAH_Backup.toc'), 'utf8') : '';
+  const cfiles = ctoc.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#') && l.endsWith('.lua'));
+  const parts = cfiles.map((f, i) => { setString('__c' + i, fs.readFileSync(path.join(dir, f), 'utf8')); return `{${JSON.stringify('XNAH_Backup/' + f)}, __c${i}}`; });
+  run(`W.companionFiles({${parts.join(',')}})`, '=companion');
+}
 setString('FILTER', process.argv[2] || '');
 setString('SHOW_TIMES', process.env.XNAH_TIMES ? (process.env.XNAH_TIMES === 'live' ? 'live' : '1') : '');
 let crashed = null;

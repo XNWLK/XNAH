@@ -89,7 +89,9 @@ Also:
   what takes the room, **Slim down** (removes items not seen for a long time - never your tracked items, items in
   Compare, items in your sales and buys, or items your characters own), and **exports** you can paste into a
   spreadsheet: the price history of one item, your sales and buys (with profit), the gold of each character, and your
-  tracked items now.
+  tracked items now. **Save data** puts the parts you tick (prices and price history, tracked items, sales and buys,
+  characters and gold, recipes and vendor prices, notes on graphs, settings) into one file, `XNAH_Backup.lua`, to back
+  them up or give to someone; **Load data** puts the parts of such a file back (each part you pick replaces yours).
 - **In the game's auction house window**: extra columns (% of the usual price, sells a day) in its lists.
 - **Your sales** are read from the auction house mails when you open your mailbox.
 - **Welcome back**: at login, how many of your auctions ran out and how much gold waits in your mailboxes; at the
@@ -109,6 +111,7 @@ Also:
 | `/xnah <item name or link>` | show that item |
 | `/xnah settings` | the settings |
 | `/xnah data` | your data: its size, slim it down, export it to a spreadsheet |
+| `/xnah save` / `/xnah load` | save the ticked parts of your data to `XNAH_Backup.lua` / load the parts of such a file |
 | `/xnah raw 5` | print the first auctions of the last full scan as the game gives them |
 | `/xnah perf` | how much memory and time XNAH uses |
 | `/xnah size 120` | window size in % (or drag its bottom right corner) |
@@ -127,7 +130,9 @@ accounts to be up to date. Optional names for the accounts: `private/sync-accoun
 ## Install
 
 Unzip `XNAH-x.y.z.zip` from the [releases](https://github.com/XNWLK/XNAH/releases) into
-`World of Warcraft\_forever_\Interface\AddOns`, restart the game, type `/xnah`.
+`World of Warcraft\_forever_\Interface\AddOns`, restart the game, type `/xnah`. The zip holds two folders, `XNAH`
+and `XNAH_Backup` (a tiny helper that only holds the file of Save data / Load data and is loaded only when you use
+them): keep both.
 
 ## Xn's other projects
 

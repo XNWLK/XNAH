@@ -1,15 +1,17 @@
 -- The "Your data" window (Settings: the "Your data" button, or /xnah data): data health on the left (how old the
 -- scans are, how much is kept, the size of each part of the saved data, the items with the most data, items not seen
 -- for a long time, Slim down with a yes / no step inside the window) and exports on the right (text to copy into a
--- spreadsheet), and below both the Back up line (Save data with its yes / no step inside the window, Load data; the
--- stamp, the reload and the windows after it are in Backup.lua). The numbers and the work are in DataTools.lua; this
+-- spreadsheet), and below both the Back up part (a tick box per part of the data, Save data with its yes / no step
+-- inside the window, Load data; the companion addon, the reload and the windows after it are in Backup.lua). The numbers and the work are in DataTools.lua; this
 -- file only shows them.
 local ADDON, X = ...
 local K, UI = X.K, X.UI
 
-local FW, FH = 1000, 700          -- the window (the Back up line at the bottom)
+local FW, FH = 1000, 734          -- the window (the Back up part at the bottom)
 local PW, PH = 480, 572           -- each half
 local LEFT, RIGHT = 10, 510       -- x of the halves
+local TOP = 46                    -- y of the halves (below the title)
+local BACKUP_H = 104              -- the Back up part: its tick boxes and buttons
 local BOX_W, BOX_H = 470, 326     -- the copy box
 local ORANGE = "|cffffa040"
 local GREY = "|cff999999"
@@ -83,6 +85,7 @@ function D.RefreshHealth()
 		D.busy:SetText("")
 	end
 	if not res and not busy then D.l1:SetText(grey("Nothing worked out yet.")) end
+	if D.RefreshTicks then D.RefreshTicks() end
 	D.daysBtn:SetText("Not seen for " .. slimDays() .. " days")
 	if D.slimState == "idle" then
 		D.slimBtn:SetEnabled(res ~= nil and not busy)
@@ -361,10 +364,31 @@ local function buildExport(p)
 	K.Tooltip(again, "Make it again", "Makes the text again with the numbers of now.")
 end
 
--- [[ back up ]] Save data (asks inside the window, then reloads: Backup.lua) and Load data (the steps)
+-- [[ back up ]] a tick box per part of the data (Backup.lua's X.BACKUP_PARTS, remembered in the setting backupParts),
+-- Save data (asks inside the window, then loads XNAH Backup and reloads: Backup.lua) and Load data (the steps, then
+-- what the file holds)
 local function backupLast()
 	local when = X.BackupWhen and X.BackupWhen()
 	return when and ("Last saved with Save data: " .. when) or grey("Not saved with Save data yet.")
+end
+-- the tick boxes: ticked or not, and each part's size (from the data health count)
+function D.RefreshTicks()
+	if not D.ticks then return end
+	local sizes = X.BackupSizes and X.BackupSizes()
+	for _, c in ipairs(D.ticks) do
+		local key = c.part.key
+		c:SetChecked(X.BackupIsTicked(key))
+		local b = sizes and sizes[key]
+		c.label:SetText(c.part.name .. (b and grey("  " .. X.SizeText(b)) or ""))
+	end
+end
+-- the ticked parts and their size together (nil while the sizes are not counted)
+local function tickedSize(list)
+	local sizes = X.BackupSizes and X.BackupSizes()
+	if not sizes then return nil end
+	local n = 0
+	for _, key in ipairs(list) do n = n + (sizes[key] or 0) end
+	return n
 end
 -- state "idle" (the two buttons) or "ask" (the question with Yes / Cancel); text = a line in place of the last save
 function D.ShowBackup(state, text)
@@ -375,39 +399,65 @@ function D.ShowBackup(state, text)
 	D.saveYes:SetShown(state == "ask")
 	D.saveNo:SetShown(state == "ask")
 	if state == "ask" then
-		D.backupText:SetText(ORANGE .. "Save now? This reloads your interface so the game writes XNAH's data to its file.|r")
+		local list = X.BackupTickedList()
+		local n = tickedSize(list)
+		D.backupText:SetText(ORANGE .. "Save now? " .. (#list == #X.BACKUP_PARTS and "Every part" or
+			count(#list, "ticked part")) .. (n and (" (about " .. X.SizeText(n) .. ")") or "") .. " into " .. X.BACKUP_NAME ..
+			"; your interface reloads.|r")
 	else
 		D.backupText:SetText(text or backupLast())
 	end
+	D.RefreshTicks()
 end
 -- the question (the Save data button, or /xnah save)
 function D.AskSave()
 	local why = X.BackupBlocked and X.BackupBlocked()
-	if not why and D.slimState == "busy" then why = "Slim down is running: save when it is done." end
+	if not why and D.slimState == "busy" then why = "Slim down is running: wait until it is done." end
+	if not why and #X.BackupTickedList() == 0 then why = "Tick at least one part to save." end
 	if why then D.ShowBackup("idle", ORANGE .. why .. "|r") return end
 	D.ShowBackup("ask")
 end
 local function buildBackup(p)
 	local title = K.Label(p, "Back up", "GameFontNormal")
 	title:SetPoint("TOPLEFT", 10, -8)
-	local help = K.Label(p, grey("Save data puts everything XNAH keeps into one file you can copy: a backup, or to " ..
-		"carry on on another computer. Load data shows how to put such a file in place."))
+	local help = K.Label(p, grey("Save data puts the ticked parts into one file you can copy: a backup, or to carry on " ..
+		"on another computer. Load data puts the parts of such a file back."))
 	help:SetPoint("LEFT", title, "RIGHT", 12, 0)
 	help:SetWidth(FW - 20 - 90)
 	help:SetWordWrap(false)
+	D.ticks = {}
+	for i, part in ipairs(X.BACKUP_PARTS) do
+		local c = K.Check(p, part.name, function(on)
+			X.BackupSetTick(part.key, on)
+			D.ShowBackup("idle")
+		end)
+		c:SetPoint("TOPLEFT", 10 + ((i - 1) % 4) * 245, -28 - math.floor((i - 1) / 4) * 22)
+		c.label:SetWidth(215)
+		c.label:SetWordWrap(false)
+		c.part = part
+		K.Tooltip(c, part.name, part.tip .. "\n\nTicked: goes into the file at Save data.")
+		D.ticks[i] = c
+	end
 	D.save = K.Button(p, "Save data ...", 120, 22, function() D.AskSave() end)
-	D.save:SetPoint("TOPLEFT", 10, -28)
-	K.Tooltip(D.save, "Save data", "Writes all of XNAH's data to its file now (the game writes it only at a reload or " ..
-		"logout), then shows where the file is. Asks first.")
+	D.save:SetPoint("TOPLEFT", 10, -76)
+	K.Tooltip(D.save, "Save data", "Puts the ticked parts of XNAH's data into a file of their own, " .. X.BACKUP_NAME ..
+		" (the game writes it at the reload), then shows where it is. Asks first.")
 	D.load = K.Button(p, "Load data ...", 120, 22, function() if UI.ShowBackupLoad then UI.ShowBackupLoad() end end)
 	D.load:SetPoint("LEFT", D.save, "RIGHT", 6, 0)
-	K.Tooltip(D.load, "Load data", "How to put a saved XNAH file in place, so XNAH has exactly the data in it.")
+	K.Tooltip(D.load, "Load data", "Puts the parts of a saved " .. X.BACKUP_NAME .. " back into XNAH: first the steps, " ..
+		"then what the file holds, with a tick box per part.")
 	-- in the place of the two buttons while asking; the reload only ever from this click
 	D.saveYes = K.Button(p, "Yes, save now", 120, 22, function()
 		D.ShowBackup("idle")
-		if not X.BackupSaveNow() then D.AskSave() end
+		local ok, why, kind = X.BackupSaveNow()
+		if ok then return end
+		if kind == "companion" and UI.ShowBackupTrouble then
+			UI.ShowBackupTrouble("Save data", why)
+			why = "Not saved: XNAH Backup could not be loaded (the window says why)."
+		end
+		D.ShowBackup("idle", ORANGE .. tostring(why or "Not saved.") .. "|r")
 	end)
-	D.saveYes:SetPoint("TOPLEFT", 10, -28)
+	D.saveYes:SetPoint("TOPLEFT", 10, -76)
 	D.saveNo = K.Button(p, "Cancel", 120, 22, function() D.ShowBackup("idle") end)
 	D.saveNo:SetPoint("LEFT", D.saveYes, "RIGHT", 6, 0)
 	D.backupText = K.Label(p, "")
@@ -439,12 +489,12 @@ local function build()
 	close:SetPoint("TOPRIGHT", -8, -9)
 	K.Tooltip(close, "Close", "Escape closes it too.")
 	local left = K.Panel(frame, PW, PH, {0, 0, 0, 0.25})
-	left:SetPoint("TOPLEFT", LEFT, -58)
+	left:SetPoint("TOPLEFT", LEFT, -TOP)
 	local right = K.Panel(frame, PW, PH, {0, 0, 0, 0.25})
-	right:SetPoint("TOPLEFT", RIGHT, -58)
+	right:SetPoint("TOPLEFT", RIGHT, -TOP)
 	D.left, D.right = left, right
-	local bottom = K.Panel(frame, FW - 20, 58, {0, 0, 0, 0.25})
-	bottom:SetPoint("TOPLEFT", LEFT, -58 - PH - 6)
+	local bottom = K.Panel(frame, FW - 20, BACKUP_H, {0, 0, 0, 0.25})
+	bottom:SetPoint("TOPLEFT", LEFT, -TOP - PH - 6)
 	D.bottom = bottom
 	buildHealth(left)
 	buildExport(right)

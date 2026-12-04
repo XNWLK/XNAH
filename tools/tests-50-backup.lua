@@ -1,8 +1,8 @@
--- XNAH test scenes, part 50: Save data / Load data (Backup.lua, the Back up line of the Your data window in
--- UIData.lua, /xnah save and /xnah load). Save data asks inside the window, notes a stamp in XNAHDB.backup and asks the
--- game for a reload (only from the click); the first login after it shows where the file is (a reload) or that a
--- saved file was loaded (a fresh start with a stamp still pending, i.e. a file copied right after a Save). The data
--- after loading a file is the data in it.
+-- XNAH test scenes, part 50: Save data / Load data (Backup.lua, the Back up part of the Your data window in
+-- UIData.lua, /xnah save and /xnah load). Save data asks inside the window, loads the companion XNAH_Backup, puts the
+-- ticked parts into XNAHBackupDB, notes a stamp in XNAHDB.backup and asks the game for a reload (only from the click);
+-- the first login after it shows where the file is (a reload). A whole XNAH.lua copied right after a Save (a fresh
+-- start with a stamp still pending) still says that a saved file was loaded. The parts themselves: tests-53.
 -- Run alone: node tools/test.js backup
 
 local DAY = 86400
@@ -23,6 +23,7 @@ local function someData(X)
 	X.NoteSet(X.Day(), "big sale")
 	X.S().cut = 7
 end
+local FOLDER = "World of Warcraft\\_forever_\\WTF\\Account\\<your account name>\\SavedVariables\\"
 
 T.scene("50 backup: Save data asks, stamps, reloads from the click; after the reload a window says where the file is", function()
 	local X = W.start()
@@ -31,24 +32,27 @@ T.scene("50 backup: Save data asks, stamps, reloads from the click; after the re
 	local f = openData(X)
 	T.ok("the window is open", f and f:IsShown())
 	local scr = W.screen(f)
-	T.ok("the Back up line", has(scr, "Back up"), scr)
+	T.ok("the Back up part", has(scr, "Back up"), scr)
 	T.ok("not saved yet", has(scr, "Not saved with Save data yet."), scr)
 	T.ok("Load data button", W.findButton("Load data", f) ~= nil)
 	W.click("Save data", f)
 	scr = W.screen(f)
-	T.ok("asks first", has(scr, "Save now? This reloads your interface so the game writes XNAH's data to its file."), scr)
+	T.ok("asks first", has(scr, "Save now? Every part") and has(scr, "into XNAH_Backup.lua; your interface reloads."), scr)
 	T.ok("no reload yet", W.reloadAsked == nil)
+	T.ok("not loaded yet", W.companion.loaded == false)
 	T.ok("Save / Load buttons hidden while asking", W.findButton("Save data", f) == nil and W.findButton("Load data", f) == nil)
 	-- Cancel: nothing happens
 	W.click("Cancel", f)
 	T.ok("cancel: no reload", W.reloadAsked == nil)
 	T.ok("cancel: no stamp", X.db.backup == nil)
+	T.ok("cancel: the companion not loaded", W.companion.loaded == false)
 	T.ok("cancel: the buttons are back", W.findButton("Save data", f) ~= nil)
 	-- Yes
 	W.click("Save data", f)
 	W.click("Yes, save now", f)
 	T.check("the reload asked for once", W.reloadAsked, 1)
 	T.ok("the reload came from the click", W.reloadInClick == true)
+	T.ok("the companion was loaded in the click", W.companion.loadInClick == true and W.companion.loads == 1)
 	local b = W.env.XNAHDB.backup
 	T.ok("stamp written", type(b) == "table")
 	T.check("stamp: pending", b and b.pending, true)
@@ -56,25 +60,28 @@ T.scene("50 backup: Save data asks, stamps, reloads from the click; after the re
 	T.check("stamp: version", b and b.ver, "0.1.0")
 	T.near("stamp: when", b and b.t or 0, X.Now(), 2)
 	local savedAt = b.t
-	-- the game reloads: the file is written (W.reload writes XNAHDB as text and reads it back)
+	-- the game reloads: both files are written (W.reload writes XNAHDB and XNAHBackupDB as text and reads XNAHDB back)
 	X = W.reload()
 	T.ok("the file holds the stamp, still pending", has(W.saved, "[\"pending\"] = true"))
+	T.ok("the companion's file was written at the reload", has(W.companion.saved, "XNAHBackupDB = {"))
+	T.ok("the companion is not loaded after the reload", W.companion.loaded == false and W.env.XNAHBackupDB == nil)
 	W.advance(3)
 	f = backupShown(X)
 	T.ok("the window after the reload", f ~= nil)
 	scr = f and W.screen(f) or ""
 	T.ok("title", has(scr, "Your data is saved"), scr)
 	T.ok("when and who", has(scr, "Saved " .. X.Date(savedAt) .. " by Xn Ascalon (XNAH 0.1.0)"), scr)
-	local path = "World of Warcraft\\_forever_\\WTF\\Account\\<your account name>\\SavedVariables\\XNAH.lua"
+	local path = FOLDER .. "XNAH_Backup.lua"
 	T.ok("the path in a copy line", has(scr, path), scr)
 	T.check("the copy line's text", X.UI.BackupParts.path:GetText(), path)
 	T.ok("the account folder explained", has(scr, "is the name of the folder under WTF\\Account that is not called SavedVariables"), scr)
-	T.ok("XNAH.lua, not the .bak", has(scr, "not XNAH.lua.bak"), scr)
-	T.ok("copy now or with the game closed", has(scr, "Copy it now or while the game is closed."), scr)
-	T.ok("what is in it", has(scr, "every realm") and has(scr, "tracked items") and has(scr, "notes on graphs"), scr)
+	T.ok("XNAH_Backup.lua, not the .bak", has(scr, "Copy XNAH_Backup.lua, not XNAH_Backup.lua.bak"), scr)
+	T.ok("it stays as it is", has(scr, "It stays as it is now: the game writes it again only when you press Save data again."), scr)
+	T.ok("what is in it", has(scr, "In it: Prices and price history, Tracked items and lists, Your sales and buys, " ..
+		"Characters and gold, Recipes and vendor prices, Notes on graphs, Settings."), scr)
 	T.ok("what is not in it", has(scr, "key binding"), scr)
 	T.check("stamp no longer pending", X.db.backup.pending, false)
-	T.ok("a chat line too", #W.said("your data is saved to its file") == 1, W.chat)
+	T.ok("a chat line too", #W.said("your data is saved to XNAH_Backup.lua") == 1, W.chat)
 	T.ok("no 'loaded' line after a reload", #W.said("is loaded") == 0)
 	-- the copy line: typing in it changes nothing
 	local box = X.UI.BackupParts.path
@@ -83,18 +90,19 @@ T.scene("50 backup: Save data asks, stamps, reloads from the click; after the re
 	-- How to load it -> the steps
 	W.click("How to load it", f)
 	scr = W.screen(f)
-	T.ok("the steps", has(scr, "Load data") and has(scr, "1.  Close the game fully"), scr)
+	T.ok("the steps", has(scr, "Load data") and has(scr, "1.  Quit the game fully"), scr)
 	-- the Your data window: when it was last saved
 	local d = openData(X)
 	scr = W.screen(d)
 	T.ok("last saved shown", has(scr, "Last saved with Save data: " .. X.Date(savedAt) .. " by Xn Ascalon"), scr)
-	-- the next reload: no window
+	-- the next reload: no window, the companion's file left as it is
 	f:Hide()
-	local saidBefore = #W.said("saved to its file")
+	local saidBefore = #W.said("saved to XNAH_Backup.lua")
 	X = W.reload()
 	W.advance(3)
 	T.ok("no window at the next reload", backupShown(X) == nil)
-	T.ok("no chat line at the next reload", #W.said("saved to its file") == saidBefore)
+	T.ok("no chat line at the next reload", #W.said("saved to XNAH_Backup.lua") == saidBefore)
+	T.check("the companion's file is not written again", W.companion.writes, 1)
 	T.ok("the stamp stays (last saved)", X.db.backup and X.db.backup.t == savedAt)
 	-- the data came through the reload unchanged
 	T.ok("tracked", X.Watched("2589"))
@@ -102,7 +110,7 @@ T.scene("50 backup: Save data asks, stamps, reloads from the click; after the re
 	T.check("note", X.NoteGet(X.Day()), "big sale")
 end)
 
-T.scene("50 backup: a file copied right after Save data, loaded on another computer: identical data and a window", function()
+T.scene("50 backup: a whole XNAH.lua copied right after Save data, loaded on another computer: identical data and a window", function()
 	local X = W.start()
 	W.advance(5)
 	someData(X)
@@ -160,7 +168,7 @@ T.scene("50 backup: a file copied right after Save data, loaded on another compu
 		not X.BackupNewer("0.9.0", "0.14.0") and X.BackupNewer("1.0", "0.99.9"))
 end)
 
-T.scene("50 backup: a file copied after the game closed loads without a window; refused while a scan runs", function()
+T.scene("50 backup: a whole XNAH.lua copied after the game closed loads without a window; refused while a scan runs", function()
 	local X = W.start()
 	W.advance(5)
 	someData(X)
@@ -183,9 +191,10 @@ T.scene("50 backup: a file copied after the game closed loads without a window; 
 	f = openData(X)
 	W.click("Save data", f)
 	local scr = W.screen(f)
-	T.ok("scan: refused", has(scr, "A scan is running: save when it is done."), scr)
+	T.ok("scan: refused", has(scr, "A scan is running: wait until it is done."), scr)
 	T.ok("scan: no Yes button", W.findButton("Yes, save now", f) == nil)
 	T.ok("scan: no reload", W.reloadAsked == nil)
+	T.ok("scan: the companion not loaded", W.companion.loaded == false)
 	X.scan.state = "idle"
 end)
 
@@ -206,23 +215,23 @@ T.scene("50 backup: /xnah save and /xnah load; Escape closes the window; nothing
 	local f = backupShown(X)
 	T.ok("/xnah load opens the steps", f ~= nil)
 	scr = f and W.screen(f) or ""
-	for _, part in ipairs({"1.  Close the game fully. The game writes its own copy over the file when it closes",
-		"2.  Open this folder in your World of Warcraft folder:",
-		"World of Warcraft\\_forever_\\WTF\\Account\\<your account name>\\SavedVariables\\",
-		"3.  Rename your own XNAH.lua there, for example to \"XNAH my old.lua\"",
-		"4.  Put the XNAH.lua you received (or your saved copy) there.",
-		"5.  Start the game and log in. XNAH's data is now the same as in the file.",
-		"Prices are kept per realm"}) do
+	for _, part in ipairs({"1.  Quit the game fully (a file put there while the game runs may not be seen).",
+		"2.  Put the XNAH_Backup.lua you received into this folder. It must be called exactly XNAH_Backup.lua.",
+		FOLDER,
+		"rename it first, for example to \"XNAH_Backup my old.lua\"",
+		"3.  Start the game, open Your data (/xnah data), press Load data and then Open the file.",
+		"Press Open the file now.",
+		"A whole XNAH.lua (from Save data of XNAH 0.15 or 0.16, or copied by hand) holds all of XNAH's data"}) do
 		T.ok("load step: " .. part:sub(1, 30), has(scr, part), scr)
 	end
-	T.check("the copy line holds the folder", X.UI.BackupParts.path:GetText(),
-		"World of Warcraft\\_forever_\\WTF\\Account\\<your account name>\\SavedVariables\\")
+	T.check("the copy line holds the folder", X.UI.BackupParts.path:GetText(), FOLDER)
+	T.ok("the steps do not load the companion", W.companion.loaded == false)
 	T.ok("Escape closes it", X.Contains(W.env.UISpecialFrames, "XNAHBackupFrame") ~= nil)
 	T.check("above the Your data window", f and f:GetFrameStrata(), "FULLSCREEN_DIALOG")
 	T.ok("help lines", #W.said("/xnah save") == 0)
 	W.env.SlashCmdList.XNAH("help")
-	T.ok("help: save", #W.said("/xnah save - save all of XNAH's data") == 1)
-	T.ok("help: load", #W.said("/xnah load - how to load a saved XNAH file") == 1)
+	T.ok("help: save", #W.said("/xnah save - save the parts of XNAH's data ticked in Your data to their own file, XNAH_Backup.lua") == 1)
+	T.ok("help: load", #W.said("/xnah load - load the parts of a saved XNAH_Backup.lua") == 1)
 	T.check("nothing refused or blocked", table.concat(W.blocked or {}, ", "), "")
 	T.ok("no restricted calls", #(W.restrictedCalls or {}) == 0, W.restrictedCalls)
 end)

@@ -161,6 +161,11 @@ const report = run(`
       for _, p in ipairs(res.parts) do
         if p.bytes > 0 then out[#out + 1] = string.format("    %-40s %10d bytes", p.name, p.bytes) end
       end
+      -- the parts of Save data (Backup.lua), every realm
+      out[#out + 1] = "  parts of Save data:"
+      for _, p in ipairs(X.BACKUP_PARTS or {}) do
+        out[#out + 1] = string.format("    %-40s %10d bytes", p.name, res.saveParts and res.saveParts[p.key] or 0)
+      end
       local bits = {}
       for _, d in ipairs(X.UNSEEN_DAYS) do bits[#bits + 1] = d .. " days " .. res.unseen[d] end
       out[#out + 1] = "  not seen for: " .. table.concat(bits, ", ") .. "; never seen with a price " .. res.never

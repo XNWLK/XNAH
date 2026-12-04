@@ -4,6 +4,8 @@
 //   node tools/check-api.js
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..'), REF = path.join(ROOT, 'private', 'ref'), ADDON = path.join(ROOT, 'XNAH');
+// the addon and its companion folder XNAH_Backup (shipped in the same zip, load on demand)
+const FOLDERS = [ADDON, path.join(ROOT, 'XNAH_Backup')].filter(d => fs.existsSync(d));
 if (!fs.existsSync(path.join(REF, 'GlobalAPI.lua'))) { console.log('SKIPPED: private/ref/ is missing (the Forever API lists are not in the repository)'); process.exit(0); }
 const names = f => new Set((fs.readFileSync(path.join(REF, f), 'utf8').match(/"([^"\n]+)"/g) || []).map(s => s.slice(1, -1)));
 const api = names('GlobalAPI.lua'), framexml = names('FrameXML.lua'), frames = names('Frames.lua'), mixins = names('Mixins.lua'),
@@ -20,7 +22,7 @@ const KEYWORDS = new Set('and break do else elseif end false for function if in 
 // Not on the lists, used on purpose. Each is either the addon's own, a plain constant / font object of the game that the
 // lists do not cover, or read behind an "exists?" test.
 const GUARDED = {
-  XNAHDB: "the addon's saved data", XNAH: "the addon's own table (one global, for /dump and the key binding)",
+  XNAHDB: "the addon's saved data", XNAHBackupDB: "the saved data of the companion XNAH_Backup (Save data / Load data, Backup.lua)", XNAH: "the addon's own table (one global, for /dump and the key binding)",
   SLASH_XNAH1: "slash command", SlashCmdList: "the game's slash command table",
   XNAH_Toggle: "key binding function (Bindings.xml)", BINDING_HEADER_XNAH: "key binding label", BINDING_NAME_XNAH_TOGGLE: "key binding label",
   DEFAULT_CHAT_FRAME: "the chat frame (a frame; the lists hold functions)", STANDARD_TEXT_FONT: "font path constant, \"or\" fallback",
@@ -37,8 +39,9 @@ const strip = src => src.replace(/--\[(=*)\[[\s\S]*?\]\1\]/g, ' ').replace(/--[^
 let problems = 0, checked = { functions: 0, methods: 0, templates: 0, events: 0 };
 const say = (file, what) => { problems++; console.log('  ' + file + ': ' + what); };
 
-fs.readdirSync(ADDON).filter(f => f.endsWith('.lua') && true).forEach(file => {
-  const raw = strip(fs.readFileSync(path.join(ADDON, file), 'utf8'));
+FOLDERS.forEach(dir => fs.readdirSync(dir).filter(f => f.endsWith('.lua')).forEach(name => {
+  const file = dir === ADDON ? name : path.basename(dir) + '/' + name;
+  const raw = strip(fs.readFileSync(path.join(dir, name), 'utf8'));
   // templates and events are inside strings: look at them before the strings are blanked
   (raw.match(/CreateFrame\([^)]*\)/g) || []).forEach(c => {
     const m = c.match(/,\s*["']([A-Za-z]+(?:Template|Button)[A-Za-z]*)["']\s*\)/);
@@ -86,7 +89,7 @@ fs.readdirSync(ADDON).filter(f => f.endsWith('.lua') && true).forEach(file => {
   const ms = new Set();
   (code.match(/:([A-Za-z_]\w*)\s*\(/g) || []).forEach(c => ms.add(c.slice(1).replace(/\s*\($/, '')));
   ms.forEach(n => { if (own.has(n)) return; checked.methods++; if (!widget.has(n)) say(file, 'method :' + n + '() is not in the Forever client'); });
-});
+}));
 console.log((problems ? 'FAIL: ' + problems + ' names are not on the Forever lists' : 'OK: everything the addon uses exists in the Forever client') +
   ' (' + checked.functions + ' functions and globals, ' + checked.methods + ' frame methods, ' + checked.templates + ' templates, ' + checked.events + ' events checked)');
 process.exit(problems ? 1 : 0);

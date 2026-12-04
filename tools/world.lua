@@ -237,6 +237,7 @@ function W.reset()
 	W.mouseFocus = nil
 	W.focus = nil
 	W.saved = nil
+	W.companion = {installed = true}
 	W.reloadAsked, W.reloadInClick = nil, nil
 	W.env = nil
 	W.X = nil
@@ -762,10 +763,52 @@ local function ser(v, indent, out, path)
 		error("saved data: a " .. t .. " can not be saved (at " .. path .. ")")
 	end
 end
-function W.saveText(v)
+function W.saveText(v, name)
+	name = name or "XNAHDB"
+	if v == nil then return "" end -- the game writes nothing for a saved table that is nil
 	local out = {}
-	ser(v, "", out, "XNAHDB")
-	return "XNAHDB = " .. table.concat(out) .. "\n"
+	ser(v, "", out, name)
+	return name .. " = " .. table.concat(out) .. "\n"
+end
+
+-- [[ the companion addon XNAH_Backup ]] (LoadOnDemand, SavedVariables XNAHBackupDB, Dependencies XNAH): never loaded
+-- at login; C_AddOns.LoadAddOn("XNAH_Backup") reads its file (W.companion.saved, the text on disk) into XNAHBackupDB,
+-- runs its files and fires ADDON_LOADED. At a reload / logout its file is written ONLY if it was loaded this session.
+-- W.companion = {installed (false: the folder is missing -> "MISSING"), disabled (-> "DISABLED"), saved (the file's
+-- text, nil = no file), loaded, loads (how often LoadAddOn loaded it), files = {{name, text}}}
+W.COMPANION = "XNAH_Backup"
+local COMPANION_FILES = {}
+function W.companionFiles(list) COMPANION_FILES = list end
+local function loadCompanion(env)
+	local c = W.companion
+	if not c.installed then return false, "MISSING" end
+	if c.disabled then return false, "DISABLED" end
+	if c.loaded then return true end
+	if c.saved and c.saved ~= "" then
+		local fn, e = load(c.saved, "=XNAHBackupDB", "t", env)
+		if not fn then error("XNAH_Backup.lua does not load: " .. tostring(e)) end
+		fn()
+	end
+	for _, f in ipairs(COMPANION_FILES) do
+		local fn, e = load(f[2], "@" .. f[1], "t", env)
+		if not fn then W.err(e) else
+			local ok, e2 = pcall(fn, W.COMPANION, {})
+			if not ok then W.err(e2) end
+		end
+	end
+	c.loaded = true
+	c.loads = (c.loads or 0) + 1
+	c.loadInClick = W.hardware == true
+	W.fire("ADDON_LOADED", W.COMPANION)
+	return true
+end
+-- the companion's file is written (a reload or logout): only when it was loaded
+local function writeCompanion()
+	local c = W.companion
+	if c and c.loaded and W.env then
+		c.saved = W.saveText(rawget(W.env, "XNAHBackupDB"), "XNAHBackupDB")
+		c.writes = (c.writes or 0) + 1
+	end
 end
 
 -- [[ the client: the addon's globals ]]
@@ -828,7 +871,15 @@ local function makeEnv()
 		end,
 	}
 	env.C_AddOns = {GetAddOnMetadata = function(a, k) if k == "Version" then return "0.1.0" end if k == "Title" then return "XNAH" end end,
-		IsAddOnLoaded = function(a) return a == W.ADDON end}
+		IsAddOnLoaded = function(a)
+			if a == W.COMPANION then return W.companion.loaded == true, W.companion.loaded == true end
+			return a == W.ADDON
+		end,
+		LoadAddOn = function(a)
+			if a == W.COMPANION then return loadCompanion(env) end
+			if a == W.ADDON then return true end
+			return false, "MISSING"
+		end}
 	env.GetRealmName = function() return W.realm end
 	-- /reload asked for: only noted (W.reloadAsked, W.reloadInClick = it came from a click); the scene then does
 	-- W.reload(), which writes the saved data out and logs in again as the game does
@@ -1031,6 +1082,8 @@ end
 -- loads the addon (as the game does on login): the files in .toc order, then ADDON_LOADED, PLAYER_LOGIN
 function W.login(saved, reloading)
 	W.frames, W.events, W.timers, W.tooltipHooks, W.updFrames = {}, {}, {}, {}, {}
+	W.companion = W.companion or {installed = true}
+	W.companion.loaded = false -- load on demand: not loaded at login
 	W.gen = (W.gen or 0) + 1
 	W.focus, W.mouseFocus = nil, nil
 	local env = makeEnv()
@@ -1058,7 +1111,23 @@ end
 function W.reload()
 	if W.ahOpen then W.ahOpen = false end
 	W.saved = W.saveText(W.env.XNAHDB)
+	writeCompanion()
 	return W.login(W.saved, true)
+end
+-- the game closes: both files written as at a reload (the companion's only if it was loaded); -> XNAH.lua's text.
+-- The next start is W.reset() + W.login(text) (or W.relog(), which keeps the companion's file on disk)
+function W.logout()
+	W.saved = W.saveText(W.env.XNAHDB)
+	writeCompanion()
+	return W.saved
+end
+-- the game closes and starts again on the same computer (the companion's file stays on disk)
+function W.relog()
+	local text = W.logout()
+	local c = W.companion
+	W.reset()
+	W.companion.saved = c.saved
+	return W.login(text)
 end
 -- size in bytes of the saved file right now
 function W.savedSize() return #W.saveText(W.env.XNAHDB) end

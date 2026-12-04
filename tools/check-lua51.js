@@ -6,8 +6,11 @@ const fs = require('fs'), path = require('path');
 const fengari = require(path.join(__dirname, '..', '..', 'warlock-sim-addon', 'tools', 'node_modules', 'fengari'));
 const { lua, lauxlib, to_luastring } = fengari;
 const ROOT = path.join(__dirname, '..'), ADDON = 'XNAH';
-const files = fs.readFileSync(path.join(ROOT, ADDON, ADDON + '.toc'), 'utf8').replace(/\r/g, '').split('\n')
-  .map(l => l.trim()).filter(l => l && !l.startsWith('#')).map(l => l.replace(/\\/g, '/'));
+// the addon's files and those of its companion folder XNAH_Backup (shipped in the same zip), each in .toc order
+const tocFiles = dir => !fs.existsSync(path.join(ROOT, dir, dir + '.toc')) ? [] :
+  fs.readFileSync(path.join(ROOT, dir, dir + '.toc'), 'utf8').replace(/\r/g, '').split('\n')
+    .map(l => l.trim()).filter(l => l && !l.startsWith('#')).map(l => (dir === ADDON ? '' : '../' + dir + '/') + l.replace(/\\/g, '/'));
+const files = tocFiles(ADDON).concat(tocFiles('XNAH_Backup'));
 const problems = [];
 
 // strips strings and comments (keeps line breaks), so the scan only sees code; reports escapes inside strings

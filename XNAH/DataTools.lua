@@ -150,14 +150,15 @@ local DB_PART = {vsell = "vendor", vbuy = "vendor", recipes = "recipes", known =
 
 -- a walk over saved tables, a few values per call (the tables' keys are listed once, so a change between frames
 -- never breaks it)
+-- (spart = the part of Save data the values belong to, Backup.lua; nil = in none)
 local function walker(add)
 	local w = {stack = {}, seen = {}}
-	function w.push(t, part)
+	function w.push(t, part, spart)
 		if w.seen[t] then return end
 		w.seen[t] = true
 		local keys = {}
 		for k in pairs(t) do keys[#keys + 1] = k end
-		w.stack[#w.stack + 1] = {t = t, keys = keys, i = 0, part = part}
+		w.stack[#w.stack + 1] = {t = t, keys = keys, i = 0, part = part, spart = spart}
 	end
 	-- true when nothing is left
 	function w.step(n)
@@ -168,12 +169,12 @@ local function walker(add)
 			local k = top.keys[top.i]
 			if k == nil then
 				w.stack[#w.stack] = nil
-				add(top.part, 3)
+				add(top.part, 3, top.spart)
 			else
 				local v = top.t[k]
 				if v ~= nil then
-					add(top.part, sizeOf(k) + 7)
-					if type(v) == "table" then w.push(v, top.part) else add(top.part, sizeOf(v)) end
+					add(top.part, sizeOf(k) + 7, top.spart)
+					if type(v) == "table" then w.push(v, top.part, top.spart) else add(top.part, sizeOf(v), top.spart) end
 				end
 			end
 			n = n - 1
@@ -191,14 +192,19 @@ end
 -- [[ data health ]] X.DataHealthBuilder() -> B: B.step() true when done, B.result, B.progress
 --   result = {t, realm, items, scans, fullScans, lastFull, lastTracked, sales, buys, total (bytes of the whole saved
 --   file, about), parts = {{key, name, bytes}}, top = {{key, bytes, days}} (biggest first, 10), unseen = {[days] = n},
---   never (items never seen with a price), slim = {[days] = {n, bytes, kept}}, keptAll (items kept by the rules)}
+--   never (items never seen with a price), slim = {[days] = {n, bytes, kept}}, keptAll (items kept by the rules),
+--   saveParts = {[part of Save data] = bytes} (every realm; X.BACKUP_PARTS in Backup.lua)}
 function X.DataHealthBuilder()
 	local db, r = X.db, X.Realm()
 	local items = r.items
 	local now = X.Now()
 	local keep = X.DataKeep()
-	local bytes = {}
-	local function add(part, n) bytes[part] = (bytes[part] or 0) + n end
+	local bytes, sbytes = {}, {}
+	local function add(part, n, spart)
+		bytes[part] = (bytes[part] or 0) + n
+		if spart then sbytes[spart] = (sbytes[spart] or 0) + n end
+	end
+	local partOf = X.BackupPartOf or function() return nil end
 	local res = {t = now, realm = X.realmKey or X.RealmKey(), items = 0, top = {}, unseen = {}, slim = {}, never = 0, keptAll = 0}
 	for _, d in ipairs(X.UNSEEN_DAYS) do res.unseen[d] = 0 end
 	for _, d in ipairs(X.SLIM_DAYS) do res.slim[d] = {n = 0, bytes = 0, kept = 0} end
@@ -232,10 +238,10 @@ function X.DataHealthBuilder()
 	local function oneItem(key, it)
 		local all = itemBytes(key, it)
 		local hist, pat, sel = strPart(it.h) + strPart(it.d), strPart(it.pw), strPart(it.sh)
-		add("history", hist)
-		add("patterns", pat)
-		add("sellers", sel)
-		add("prices", all - hist - pat - sel)
+		add("history", hist, "prices")
+		add("patterns", pat, "prices")
+		add("sellers", sel, "prices")
+		add("prices", all - hist - pat - sel, "prices")
 		res.items = res.items + 1
 		top(key, all)
 		local seen = lastListed(it)
@@ -255,24 +261,38 @@ function X.DataHealthBuilder()
 	local function queueRest()
 		for field, v in pairs(r) do
 			if field ~= "items" then
-				local part = REALM_PART[field] or "other"
-				add(part, sizeOf(field) + 7)
-				if type(v) == "table" then w.push(v, part) else add(part, sizeOf(v)) end
+				local part, spart = REALM_PART[field] or "other", partOf(field, true)
+				add(part, sizeOf(field) + 7, spart)
+				if type(v) == "table" then w.push(v, part, spart) else add(part, sizeOf(v), spart) end
 			end
 		end
 		add("other", 20) -- the realm's key and braces
 		for field, v in pairs(db) do
 			if field == "realms" then
 				for rk, other in pairs(v) do
-					if other ~= r then
-						add("otherRealms", sizeOf(rk) + 7)
-						if type(other) == "table" then w.push(other, "otherRealms") end
+					if other ~= r and type(other) == "table" then
+						add("otherRealms", sizeOf(rk) + 10)
+						w.seen[other] = true
+						for f2, v2 in pairs(other) do
+							local spart = partOf(f2, true)
+							add("otherRealms", sizeOf(f2) + 7, spart)
+							if type(v2) == "table" then w.push(v2, "otherRealms", spart) else add("otherRealms", sizeOf(v2), spart) end
+						end
 					end
 				end
+			elseif field == "settings" and type(v) == "table" then
+				-- the Compare lists are in the settings, but in the part "Tracked items and lists" of Save data
+				add("other", sizeOf(field) + 10)
+				w.seen[v] = true
+				for k, x in pairs(v) do
+					local spart = k == "compareLists" and partOf("watch") or partOf("settings")
+					add("other", sizeOf(k) + 7, spart)
+					if type(x) == "table" then w.push(x, "other", spart) else add("other", sizeOf(x), spart) end
+				end
 			else
-				local part = DB_PART[field] or "other"
-				add(part, sizeOf(field) + 7)
-				if type(v) == "table" then w.push(v, part) else add(part, sizeOf(v)) end
+				local part, spart = DB_PART[field] or "other", partOf(field)
+				add(part, sizeOf(field) + 7, spart)
+				if type(v) == "table" then w.push(v, part, spart) else add(part, sizeOf(v), spart) end
 			end
 		end
 		add("other", 14) -- "XNAHDB = {", "}"
@@ -307,6 +327,7 @@ function X.DataHealthBuilder()
 			res.parts[#res.parts + 1] = {key = p[1], name = p[2], bytes = n}
 		end
 		res.total = total
+		res.saveParts = sbytes
 		for _, e in ipairs(res.top) do
 			local it = items[e.key]
 			e.days = it and countDays(it.d) or 0
