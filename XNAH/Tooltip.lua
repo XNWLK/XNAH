@@ -1,5 +1,7 @@
 -- Lines on every item tooltip: auction house price and market value, averages and trend, vendor prices, crafting cost.
 -- On Forever, tooltip lines go through TooltipDataProcessor (hooking GameTooltip's Set* functions breaks bag tooltips).
+-- Shown only while Alt is held (Xn 2026-12-04: "hidden by default ... when you hold alt and then hover over an item it
+-- shows all these things"); the setting "Item tooltips: show XNAH's lines" also has Always and Never.
 local ADDON, X = ...
 
 local GREY = "|cff999999"
@@ -102,20 +104,133 @@ function X.Rate(r)
 	return string.format("%.2f", r)
 end
 
-local function onItem(tooltip, data)
-	if not X.db or not X.S().tooltip then return end
-	if tooltip ~= GameTooltip and tooltip ~= (ItemRefTooltip or false) then return end
+-- [[ when the lines show ]] the setting "Item tooltips: show XNAH's lines": "alt" = only while Alt is held (the
+-- default), "always", "never". Kept in two settings: tooltip (false = Never, as before) and tipAlt.
+X.Default("tipAlt", true)
+X.TOOLTIP_MODES = {
+	{key = "alt", text = "Only while Alt is held"},
+	{key = "always", text = "Always"},
+	{key = "never", text = "Never"},
+}
+function X.TooltipMode()
+	local S = X.S()
+	if not S.tooltip then return "never" end
+	if S.tipAlt == false then return "always" end
+	return "alt"
+end
+function X.TooltipModeText(mode)
+	mode = mode or X.TooltipMode()
+	for _, m in ipairs(X.TOOLTIP_MODES) do if m.key == mode then return m.text end end
+	return tostring(mode)
+end
+function X.SetTooltipMode(mode)
+	local S = X.S()
+	S.tooltip = mode ~= "never"
+	if mode == "alt" then S.tipAlt = true elseif mode == "always" then S.tipAlt = false end
+	if X.TooltipRefresh then X.TooltipRefresh() end
+end
+-- true when XNAH's lines belong on an item tooltip right now
+function X.TooltipWanted()
+	local mode = X.TooltipMode()
+	if mode == "never" then return false end
+	if mode == "always" then return true end
+	return IsAltKeyDown and IsAltKeyDown() and true or false
+end
+
+-- what XNAH last did on each tooltip (weak keys, nothing is written on the game's tooltips):
+-- {key, count, info = the tooltip's own record of what it shows, want = the lines were added}
+local recs = setmetatable({}, {__mode = "k"})
+-- frames of XNAH's own that show item tooltips (UI.ItemTooltip): their hover is run again when Alt changes
+local own = setmetatable({}, {__mode = "k"})
+function X.TooltipOwner(frame)
+	if frame then own[frame] = true end
+end
+
+local function primaryInfo(tooltip)
+	if not tooltip.GetPrimaryTooltipInfo then return nil end
+	return X.Try(tooltip.GetPrimaryTooltipInfo, tooltip)
+end
+local function addLines(tooltip, key, count)
+	local lines = X.TooltipLines(key, count)
+	for _, l in ipairs(lines) do tooltip:AddDoubleLine(l[1], l[2], 1, 1, 1, 1, 1, 1) end
+	return #lines
+end
+local function itemKeyOf(tooltip, data)
 	local link
 	if tooltip.GetItem then
 		local _, l = X.Try(tooltip.GetItem, tooltip)
 		link = l
 	end
-	local key = X.KeyFromLink(link) or (data and data.id and tostring(data.id))
-	if not key then return end
-	local lines = X.TooltipLines(key, stackOf(tooltip))
-	if #lines == 0 then return end
-	for _, l in ipairs(lines) do tooltip:AddDoubleLine(l[1], l[2], 1, 1, 1, 1, 1, 1) end
+	return X.KeyFromLink(link) or (data and data.id and tostring(data.id))
 end
+
+local function onItem(tooltip, data)
+	if not X.db then return end
+	if tooltip ~= GameTooltip and tooltip ~= (ItemRefTooltip or false) then return end
+	if not X.S().tooltip then recs[tooltip] = nil return end
+	local key = itemKeyOf(tooltip, data)
+	if not key then recs[tooltip] = nil return end
+	local want = X.TooltipWanted()
+	local count = stackOf(tooltip)
+	recs[tooltip] = {key = key, count = count, info = primaryInfo(tooltip), want = want}
+	if want then addLines(tooltip, key, count) end
+end
+
+-- [[ Alt pressed or let go while an item tooltip is up ]] The tooltip is never touched through the game's own fields
+-- (writing them from an addon would mark the game's tooltip code as "touched by an addon" for everything it shows
+-- later, which breaks on secret values in combat). Instead, by who shows the tooltip:
+--   1. the game tooltip of a frame the game re-shows by itself (bags, merchant, auction house lists, character
+--      slots: the frame has UpdateTooltip): nothing to do - the game sets that tooltip again about every 0.2 s and the
+--      lines follow Alt then (the same way the game's own Shift comparison follows Shift);
+--   2. XNAH's own lists and buttons: their hover runs again (XNAH's code);
+--   3. Alt pressed anywhere else (a chat link's tooltip, other windows): the lines are added at the end, as the
+--      tooltip hook does;
+--   4. Alt let go there: the tooltip is set again through its own Set... function for what it shows (GetHyperlink ->
+--      SetHyperlink, GetBagItem -> SetBagItem ...). On Forever these run as the game's code even when an addon calls
+--      them (TooltipDataHandler.lua: "promoted to secure delegates to allow tainted code to show standard tooltips").
+--      Lines another addon or window added after the item's own lines come back on the next hover.
+local function refreshOne(tooltip)
+	local rec = recs[tooltip]
+	if not rec or not (tooltip.IsShown and tooltip:IsShown()) then return end
+	local want = X.TooltipWanted()
+	if want == rec.want then return end
+	local info = primaryInfo(tooltip)
+	if info ~= rec.info then return end -- it shows something else now
+	if itemKeyOf(tooltip) ~= rec.key then return end
+	local owner = tooltip.GetOwner and X.Try(tooltip.GetOwner, tooltip)
+	if tooltip == GameTooltip and ((type(owner) == "table" and owner.UpdateTooltip) or tooltip.UpdateTooltip) then return end
+	if owner and own[owner] then
+		local enter = owner.GetScript and owner:GetScript("OnEnter")
+		if enter then
+			enter(owner)
+			return
+		end
+	end
+	if want then
+		rec.want = true
+		if addLines(tooltip, rec.key, rec.count) > 0 then tooltip:Show() end
+		return
+	end
+	local getter = type(info) == "table" and not info.append and info.getterName
+	local list = tooltip.infoList
+	if type(getter) ~= "string" or not getter:find("^Get") or (type(list) == "table" and #list > 1) then return end
+	local set = tooltip["Set" .. getter:sub(4)]
+	if type(set) ~= "function" then return end
+	local args = info.getterArgs or {}
+	set(tooltip, unpack(args, 1, args.n or #args))
+end
+function X.TooltipRefresh()
+	if not X.db then return end
+	for _, tooltip in ipairs({GameTooltip, ItemRefTooltip}) do
+		if type(tooltip) == "table" then
+			local ok, err = pcall(refreshOne, tooltip)
+			if not ok then X.OnError(err) end
+		end
+	end
+end
+X.On("MODIFIER_STATE_CHANGED", function(key)
+	if type(key) == "string" and key:find("ALT$") and X.db and X.TooltipMode() == "alt" then X.TooltipRefresh() end
+end)
 
 X.On("PLAYER_LOGIN", function()
 	if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then

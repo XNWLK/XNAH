@@ -485,6 +485,7 @@ function UI.ItemTooltip(owner, key)
 	local id = X.KeyID(key)
 	if not id then return end
 	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	if X.TooltipOwner then X.TooltipOwner(owner) end -- (Alt pressed or let go: Tooltip.lua runs its hover again)
 	local suffix = tostring(key):match(":(%-?%d+)$")
 	if GameTooltip.SetHyperlink then
 		GameTooltip:SetHyperlink("item:" .. id .. (suffix and ("::::::" .. suffix) or ""))

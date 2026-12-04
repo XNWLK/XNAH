@@ -1,5 +1,6 @@
 -- Quick search: get to an item's page from anywhere.
---   * Alt-click an item in your bags, a link in chat or a loot window: its XNAH item page opens (setting quickAltClick).
+--   * Alt-click (left button) an item in your bags, a link in chat or a loot window: its XNAH item page opens (setting
+--     quickAltClick).
 --     The game sends every modified click on an item through HandleModifiedItemClick(link); XNAH only listens to it
 --     (hooksecurefunc - the game's own behaviour stays as it is).
 --   * The search box in the window's title bar: items by name (also ones never seen on the auction house) and recipes
@@ -24,6 +25,10 @@ local function onModifiedClick(link)
 	if not X.S().quickAltClick then return end
 	if not (IsAltKeyDown and IsAltKeyDown()) then return end
 	if (IsShiftKeyDown and IsShiftKeyDown()) or (IsControlKeyDown and IsControlKeyDown()) then return end
+	-- the left button only: Alt is also held to read XNAH's tooltip lines (Tooltip.lua), and a right-click then (use
+	-- the item, sell it to a vendor) stays the game's alone
+	local button = GetMouseButtonClicked and X.Try(GetMouseButtonClicked)
+	if button and button ~= "LeftButton" then return end
 	local key = keyFromLink(link)
 	if key and X.ShowItem then X.ShowItem(key) end
 end
