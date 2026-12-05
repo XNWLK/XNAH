@@ -12,6 +12,7 @@ local ADDON, X = ...
 local K, UI = X.K, X.UI
 
 local GREY = "|cff999999"
+local GOLD = "|cffffd100"
 local NONE = "|cff666666-|r"
 
 X.Default("trendsRange", 2)  -- the index page's period (an index of UI.TRENDS_RANGES): 30 days
@@ -181,13 +182,16 @@ refresh = function(page)
 	end
 	for i = shown + 1, #page.chips do page.chips[i]:Hide() page.chips[i].gk = nil end
 	page.linesLabel:SetShown(shown > 0)
+	local picked = X.TrendsOutsideText(res.outside)
 	page.graph:SetSeries(idx.basket > 0 and series or {}, {labels = "number", legend = true,
 		levels = {{v = 100, color = {0.6, 0.6, 0.6}, label = "start"}},
-		empty = "Not enough price history yet. The index needs items with at least " .. X.S().minSamples ..
-			" days of prices in this period - one full scan a day is enough."})
+		empty = (picked ~= "" and ("No item of the ones picked above (" .. X.TrendsPickerText() .. ") has enough price " ..
+			"history in this period. ") or "Not enough price history yet. ") .. "The index needs items with at least " ..
+			X.S().minSamples .. " days of prices in this period - one full scan a day is enough."})
 	local since = X.Date(idx.start * 86400 + 43200, "%b %d")
 	page.foot:SetText("From " .. since .. (idx.start > X.Day() - idx.P and " (the oldest prices XNAH has)" or "") ..
 		".  A group line needs at least 3 items of the group in the basket." ..
+		(picked ~= "" and ("  " .. GOLD .. picked:gsub("^s", "S") .. ".|r") or "") ..
 		(X.TrendsLeftText(res.left) ~= "" and ("  " .. X.TrendsLeftText(res.left) .. ".") or "") ..
 		(busy and ("   " .. (progress or "")) or ""))
 	return X.Num(idx.basket) .. " items in the basket"

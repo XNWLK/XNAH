@@ -188,7 +188,7 @@ refresh = function(page)
 	end
 	local rows = makeRows(res)
 	page.tbl.master = rows
-	page.tbl:SetRows(rows, "No items known yet.")
+	page.tbl:SetRows(rows, X.TrendsPickerOn() and "No item known matches the item picker above." or "No items known yet.")
 	-- the picked group (All items when it is not there any more)
 	local gk = X.S().trendsGroup
 	if not (res.groups and res.groups[gk]) then gk = "all" X.S().trendsGroup = gk end
@@ -215,7 +215,10 @@ refresh = function(page)
 	local n = 0
 	for _, r in ipairs(rows) do if not r.top then n = n + 1 end end
 	local left = X.TrendsLeftText(res.left)
-	page.foot:SetText(GREY .. "Click a group: its price line and its biggest movers on the right." ..
+	local picked = X.TrendsOutsideText(res.outside)
+	-- (the line is cut at the list's width: what the picker shows first)
+	page.foot:SetText((picked ~= "" and ("|cffffd100" .. picked:gsub("^s", "S") .. ".|r  ") or "") ..
+		GREY .. "Click a group: its price line and its biggest movers on the right." ..
 		(left ~= "" and ("  " .. left .. ".") or "") .. "|r" .. (busy and ("   " .. (progress or "")) or ""))
 	return X.Num(n) .. " groups"
 end

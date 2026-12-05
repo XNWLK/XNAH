@@ -1,6 +1,6 @@
 -- XNAH test scenes, part 34: the Trends view's pages and their math (Trends.lua, UITrendsIndex.lua, UITrendsGroups.lua,
 -- UITrendsSize.lua, UITrendsChanges.lua) - the market index with known prices (exact values, trimming, the basket,
--- group lines), group sums, what changed (risers, fallers, sold out, flooded, new, back), the size of the auction house
+-- group lines), group sums, what changed (risers, fallers, sold out), the size of the auction house
 -- from the full scans (and its weekday / hour pattern), each page with an empty database and with a 10-day market,
 -- and a big data set worked out a little per frame, only while the page is shown.
 
@@ -128,7 +128,7 @@ T.scene("trends 34: the market index with known prices", function()
 	T.near("same prices again: the same", res2.index[7].now, want, 1e-6)
 end)
 
-T.scene("trends 34: what changed - risers, fallers, sold out, flooded, new, back", function()
+T.scene("trends 34: what changed - risers, fallers, sold out", function()
 	local X = W.start()
 	local now = X.Now()
 	local H = 3600
@@ -140,11 +140,11 @@ T.scene("trends 34: what changed - risers, fallers, sold out, flooded, new, back
 	-- sold out: listed, then gone at the last full scan
 	rec("2770", 50 * H, 50, 5) rec("2770", 25 * H, 50, 5)
 	X.RecordGone("2770", now - 60)
-	-- flooded: 10 -> 40
+	-- far more listed (10 -> 40) at the same price: in no list (Flooded was taken out)
 	rec("2840", 50 * H, 80, 10) rec("2840", 25 * H, 80, 10) rec("2840", 60, 80, 40)
-	-- new: first seen 2 hours ago
+	-- first seen 2 hours ago: in no list (New was taken out)
 	rec("2771", 2 * H, 70, 3)
-	-- back: gone 30 hours ago, listed again
+	-- gone 30 hours ago, listed again: in no list (Back was taken out)
 	rec("3576", 50 * H, 90, 4)
 	X.RecordGone("3576", now - 30 * H)
 	rec("3576", 60, 95, 6)
@@ -152,13 +152,12 @@ T.scene("trends 34: what changed - risers, fallers, sold out, flooded, new, back
 	T.ok("riser", inList(C.risers, "2589") and not inList(C.risers, "2996"))
 	T.near("riser: +50%", C.risers[1] and C.risers[1].change, 50, 1e-6)
 	T.ok("faller", inList(C.fallers, "2592") and #C.fallers == 1)
-	T.ok("steady: in no list", not inList(C.risers, "2996") and not inList(C.fallers, "2996") and not inList(C.flooded, "2996"))
+	T.ok("steady: in no list", not inList(C.risers, "2996") and not inList(C.fallers, "2996"))
 	T.ok("sold out", inList(C.soldOut, "2770") and #C.soldOut == 1)
-	T.ok("flooded", inList(C.flooded, "2840") and #C.flooded == 1)
-	T.near("flooded: +300%", C.flooded[1] and C.flooded[1].change, 300, 1e-6)
-	T.ok("new", inList(C.new, "2771") and #C.new == 1)
-	T.ok("back", inList(C.back, "3576") and #C.back == 1)
-	T.ok("the new one is not back", not inList(C.back, "2771"))
+	T.ok("the lists Flooded, New and Back are gone", C.flooded == nil and C.new == nil and C.back == nil)
+	for _, key in ipairs({"2840", "2771", "3576"}) do
+		T.ok(key .. ": in no list", not inList(C.risers, key) and not inList(C.fallers, key) and not inList(C.soldOut, key))
+	end
 	T.check("not too young", C.tooYoung, false)
 	T.check("items seen since then", C.seen, 7)
 	-- 7 days back: the history starts later
@@ -169,7 +168,7 @@ T.scene("trends 34: what changed - risers, fallers, sold out, flooded, new, back
 	T.ok("sliced: busy at first", busy == true and res == nil)
 	W.advance(2)
 	res, busy = X.TrendsChanges("day", now - DAY)
-	T.ok("sliced: done", busy == false and res and inList(res.risers, "2589") and inList(res.back, "3576"))
+	T.ok("sliced: done", busy == false and res and inList(res.risers, "2589") and inList(res.soldOut, "2770"))
 end)
 
 T.scene("trends 34: the size of the auction house from the full scans", function()
@@ -258,9 +257,12 @@ T.scene("trends 34: the four pages with an empty database", function()
 	T.ok("size: says to scan", has(W.screen(p), "No full scans yet"), W.screen(p))
 	T.ok("size: the weekday chart says what it needs", has(W.screen(p), "different weekdays"))
 	p = page(X, "changes", "What changed")
-	T.ok("changes: the six lists", has(W.screen(p), "Rising most") and has(W.screen(p), "Back on the auction house"), W.screen(p))
+	T.ok("changes: the three lists and your tracked items", has(W.screen(p), "Rising most") and has(W.screen(p), "Sold out") and
+		has(W.screen(p), "Your tracked items"), W.screen(p))
+	T.ok("changes: no Flooded / New / Back", not has(W.screen(p), "Flooded") and not has(W.screen(p), "New on the auction house") and
+		not has(W.screen(p), "Back on the auction house"), W.screen(p))
 	tables, missing = columnTips(p)
-	T.check("changes: six tables", tables, 6)
+	T.check("changes: four tables", tables, 4)
 	T.check("changes: every column has a hover line", missing, 0)
 	T.ok("changes: the first visit", has(W.screen(p), "first visit"), W.screen(p))
 	T.ok("changes: the visit time kept", math.abs(X.S().trendsLastVisit - X.Now()) < 5)
@@ -393,10 +395,7 @@ T.scene("trends 34: the four pages with a 10-day market", function()
 		local anyRise = false
 		for _, id in ipairs(W.market.byKind.rise) do if inList(risers, tostring(id)) then anyRise = true end end
 		T.ok("changes: a rising item among the risers", anyRise, #risers)
-		local fl = p.lists[4].tbl.items
-		local anyFlood = false
-		for _, id in ipairs(W.market.byKind.flood) do if inList(fl, tostring(id)) then anyFlood = true end end
-		T.ok("changes: a flooded item", anyFlood, #fl)
+		T.check("changes: three lists", #p.lists, 3)
 		T.ok("changes: rows clickable", #risers > 0)
 		p.lists[1].tbl.rows[1]:Click("LeftButton")
 	end)

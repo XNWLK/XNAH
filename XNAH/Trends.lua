@@ -1,7 +1,8 @@
 -- Trends: the numbers behind the Trends view - a market index (is the whole auction house getting cheaper or
 -- pricier?), the same per item group, the sums of each group (items, units and gold listed, supply), how full the
--- auction house is over time (from the full scans), and what changed in a period (risers, fallers, sold out, flooded,
--- new, back). The pages are in UITrendsIndex.lua, UITrendsGroups.lua, UITrendsSize.lua and UITrendsChanges.lua.
+-- auction house is over time (from the full scans), and what changed in a period (risers, fallers, sold out). The
+-- pages are in UITrendsIndex.lua, UITrendsGroups.lua, UITrendsSize.lua and UITrendsChanges.lua; the item picker bar
+-- above them in UITrends.lua.
 --
 -- [[ the market index ]] like a stock index, 100 at the start of the period:
 --   The basket = every item with a price near the start of the period and at least `minSamples` days of prices in
@@ -22,6 +23,18 @@
 --   An item whose quality the game has not confirmed yet goes by the quality its link showed at the scan; with no
 --   quality at all it is kept (nothing is left out on a guess) and the game is asked for it. When such an item's quality
 --   comes in different, the pages are worked out again once (5 seconds after the last one came in, not for each item).
+-- [[ the item picker ]] (the bar above the Trends pages, UITrends.lua; settings trendsCat, trendsLvlFrom, trendsLvlTo,
+--   trendsNoLevel) narrows the same pages to one kind of item and / or a level range:
+--   Category: the game's item class and subclass (C_Item.GetItemInfoInstant: known at once for every item, the same as
+--   the Item groups page, X.ItemGroup). Setting trendsCat = "" (all), "7" (a whole class) or "7:5" (class:subclass).
+--   Level: the REQUIRED level (C_Item.GetItemInfo's 5th return, the same number the auction house's own level filter
+--   uses), not the item level. 0 = that end open ("from 40" = 40 and up). Items without a required level (cloth, herbs,
+--   ore, most reagents and recipes: required level 0, or 1 for anything but weapons and armour) count as "no level":
+--   kept while trendsNoLevel is on (default), else left out. An item the game has not loaded yet (no level known): kept,
+--   and when its level comes in (GET_ITEM_INFO_RECEIVED) outside the range the pages are worked out again once, 5 s
+--   after the last one (X.Debounce "trends picker").
+--   Order per item: category, then the smart filter, then the level (the level needs the item loaded). Results count
+--   the items outside the picker in `outside` (left out by the smart filter: `left`, as before).
 -- Group keys: "Trade Goods" = a whole group; "Trade Goods/Cloth" = a subgroup; "Armor/" = the items of a group that
 -- have no subgroup (only used inside).
 --
@@ -40,14 +53,21 @@
 --   X.TrendsData(periods) -> result, busy, progress: the index and group sums of this realm, worked out a little per
 --     frame (X.Job) and kept until new prices or a new day. result may be the older one while busy; nil at first.
 --   X.TrendsChangesBuilder(from, now) / X.TrendsChangesRun(from, now, items) / X.TrendsChanges(kind, from) -> lists
---     {risers, fallers, soldOut, flooded, new, back, from, first (oldest time seen), seen (items seen since from)}
+--     {risers, fallers, soldOut, from, first (oldest time seen), seen (items seen since from), tooYoung}
 --   X.TrendsSize(scans) -> the size of the auction house over time (from full scans) and a weekday / hour pattern
 --   X.TrendsLeaveOut(key, it) -> nil (kept) or why: "grey", "white gear", "green gear" (the rule, setting not looked at)
 --   X.TrendsKeep(key, it) -> true when the Trends pages use the item (always with the setting off)
 --   X.TrendsFilterOn(); X.TrendsFilterChanged() (the setting changed: the pages are worked out again);
 --   X.TrendsLeftText(left) -> "1,234 grey items and white / green gear left out" or ""
---   X.TrendsFilterNote(sep) -> sep .. the filter's sentence for hovers, or "" with the setting off
---   results: B.result.left / C.left = items left out by the filter, .leftBy = {[why] = items}
+--   X.TrendsFilterNote(sep) -> sep .. the filter's (and the picker's) sentence for hovers, or "" with both off
+--   results: B.result.left / C.left = items left out by the filter, .leftBy = {[why] = items}; .outside = items outside
+--     the item picker
+--   The picker: X.TrendsPicker() -> {on, cat, c, s, lvl, from, to, noLevel} (the settings, read once per pass);
+--   X.TrendsSkip(key, it, P, filterOn) -> nil (used) or "picker" / "filter", why; X.TrendsPickOut(key, it) -> nil or
+--   "category" / "level" / "no level" (the picker alone); X.TrendsLevelOf(id) -> required level (0 = none) or nil (not
+--   loaded yet); X.TrendsSetPicker({cat, from, to, noLevel}) (changes = the pages redo); X.TrendsCatName(cat);
+--   X.TrendsCategories() -> {{cat, name, n, subs = {{cat, name, n}}}} of the items known; X.TrendsPickerText() ->
+--   "Armor: Cloth, level 40-60" or ""; X.TrendsOutsideText(outside) -> "showing only ... (N other items not shown)"
 local ADDON, X = ...
 
 local DAY = 86400
@@ -56,15 +76,20 @@ local TRIM = 0.1        -- this share of the ratios is left out at each end
 local MIN_GROUP = 3     -- a group line needs this many items
 local LIST_CAP = 200    -- the longest list of What changed
 local CHANGE_MIN = 0.10 -- a riser / faller moved at least 10%
-local FLOOD_UNITS = 10  -- flooded: at least twice as many listed and this many more
 
 X.TRENDS_PERIODS = {7, 30, 90, 365}
--- the line hovers add while the smart filter is on (sep goes before it: "\n" or " ")
+-- the line hovers add while the smart filter is on (sep goes before it: "\n" or " "), and the item picker's while it
+-- picks something
 local FILTER_NOTE = "Grey items, white weapons and armour, and green weapons and armour (except \"of ... Wrath\" and " ..
 	"\"of ... Protection\" items) are left out (setting in Settings)."
 function X.TrendsFilterNote(sep)
-	if X.S().trendsFilter == false then return "" end
-	return (sep or "\n") .. FILTER_NOTE
+	local out = ""
+	if X.S().trendsFilter ~= false then out = (sep or "\n") .. FILTER_NOTE end
+	local picked = X.TrendsPickerText and X.TrendsPickerText() or ""
+	if picked ~= "" then
+		out = out .. (sep or "\n") .. "The item picker above the page counts only: " .. picked .. "."
+	end
+	return out
 end
 
 -- [[ groups ]]
@@ -133,7 +158,9 @@ function X.TrendsBuilder(opts)
 	local now = opts.now or X.Now()
 	local minS = opts.minSamples or (X.S().minSamples or 3)
 	local filterOn = X.TrendsFilterOn()
-	local B = {today = today, periods = {}, sums = opts.groups and {} or nil, left = 0, leftBy = {}}
+	local pick = X.TrendsPicker()
+	local skip = X.TrendsSkip
+	local B = {today = today, periods = {}, sums = opts.groups and {} or nil, left = 0, leftBy = {}, outside = 0}
 	local longest = 0
 	for _, P in ipairs(opts.periods or {}) do
 		B.periods[#B.periods + 1] = {P = P, step = P <= 30 and 1 or (P <= 90 and 2 or 7)}
@@ -230,10 +257,13 @@ function X.TrendsBuilder(opts)
 	-- phase 2: one item
 	function B.add(key, it)
 		if not it then return end
-		if filterOn then
-			local why = X.TrendsLeaveOut(key, it)
-			if why then
+		if filterOn or pick.on then
+			local kind, why = skip(key, it, pick, filterOn)
+			if kind == "filter" then
 				B.left, B.leftBy[why] = B.left + 1, (B.leftBy[why] or 0) + 1
+				return
+			elseif kind then
+				B.outside = B.outside + 1
 				return
 			end
 		end
@@ -332,7 +362,8 @@ function X.TrendsBuilder(opts)
 				if s.seen7 > 0 and s.then7 > 0 then s.supply = (s.now7 / s.then7 - 1) * 100 end
 			end
 		end
-		B.result = {index = index, groups = B.sums, today = today, first = B.first, left = B.left, leftBy = B.leftBy}
+		B.result = {index = index, groups = B.sums, today = today, first = B.first, left = B.left, leftBy = B.leftBy,
+			outside = B.outside}
 	end
 	return B
 end
@@ -391,13 +422,215 @@ function X.TrendsLeaveOut(key, it)
 	return "green gear"
 end
 function X.TrendsKeep(key, it)
-	return not X.TrendsFilterOn() or X.TrendsLeaveOut(key, it) == nil
+	return X.TrendsSkip(key, it, X.TrendsPicker(), X.TrendsFilterOn()) == nil
 end
+local unsureLvl = {} -- [item ID] = true: kept by the level range while the game had not loaded the item (no level known)
 -- the setting changed (or qualities came in): everything worked out so far is thrown away, the page shown redoes it
 function X.TrendsFilterChanged()
 	version = version + 1
 	for k in pairs(unsure) do unsure[k] = nil end
+	for k in pairs(unsureLvl) do unsureLvl[k] = nil end
 	if X.UI and X.UI.current == "trends" and X.UI.Refresh then X.UI.Refresh(true) end
+end
+
+-- [[ the item picker ]] (see the top of this file)
+X.Default("trendsCat", "")       -- "" = all categories, "7" = a whole item class, "7:5" = class:subclass
+X.Default("trendsCatLabel", "")  -- the name of the category picked (shown before the items are walked)
+X.Default("trendsLvlFrom", 0)    -- required level from (0 = open)
+X.Default("trendsLvlTo", 0)      -- required level to (0 = open)
+X.Default("trendsNoLevel", true) -- with a level range: items without a required level are kept
+local MAX_LEVEL = 99
+local function num(v)
+	v = tonumber(v)
+	if not v or v < 1 then return 0 end
+	return math.min(MAX_LEVEL, math.floor(v))
+end
+-- the picker's settings, read once per pass
+function X.TrendsPicker()
+	local S = X.S()
+	local P = {cat = (type(S.trendsCat) == "string" and S.trendsCat ~= "") and S.trendsCat or nil,
+		from = num(S.trendsLvlFrom), to = num(S.trendsLvlTo), noLevel = S.trendsNoLevel ~= false}
+	if P.from > 0 and P.to > 0 and P.from > P.to then P.from, P.to = P.to, P.from end
+	if P.cat then
+		local c, s = P.cat:match("^(%-?%d+):(%-?%d+)$")
+		if c then P.c, P.s = tonumber(c), tonumber(s) else P.c = tonumber(P.cat) end
+		if not P.c then P.cat = nil end
+	end
+	P.lvl = P.from > 0 or P.to > 0
+	P.on = P.cat ~= nil or P.lvl
+	return P
+end
+function X.TrendsPickerOn() return X.TrendsPicker().on end
+
+-- the required level of an item: 0 = none (anyone can use it), nil = the game has not loaded the item yet (asking
+-- C_Item.GetItemInfo also makes the game load it). Kept for the session.
+local lvlCache = {}
+function X.TrendsLevelOf(id)
+	id = tonumber(id)
+	if not id then return nil end
+	local v = lvlCache[id]
+	if v then return v end
+	local name, _, _, _, minLevel = X.Try(C_Item.GetItemInfo, id)
+	if type(name) ~= "string" or name == "" then return nil end
+	v = tonumber(X.Plain(minLevel)) or 0
+	-- "required level 1" on a trade good, herb or recipe means no level; on a weapon or armour it is a real level
+	if v <= 1 and not (v == 1 and GEAR[X.ItemGroup(id) or -1]) then v = 0 end
+	lvlCache[id] = v
+	return v
+end
+local function lvlWhy(lv, P)
+	if lv == 0 then return (not P.noLevel) and "no level" or nil end
+	if (P.from > 0 and lv < P.from) or (P.to > 0 and lv > P.to) then return "level" end
+	return nil
+end
+local function catOut(key, P)
+	local c, s = X.ItemGroup(key)
+	if c ~= P.c then return true end
+	return P.s ~= nil and s ~= P.s
+end
+local function lvlOut(key, it, P)
+	local id = (it and it.id) or X.KeyID(key)
+	if not id then return nil end
+	local lv = X.TrendsLevelOf(id)
+	if lv == nil then
+		unsureLvl[id] = true -- kept for now; looked at again when the game has it (below)
+		return nil
+	end
+	return lvlWhy(lv, P)
+end
+-- the one check of an item for the Trends pages that work per item: nil = used; "picker", why = outside the item picker;
+-- "filter", why = left out by the smart filter (why = X.TrendsLeaveOut's word)
+function X.TrendsSkip(key, it, P, filterOn)
+	if P.cat and catOut(key, P) then return "picker", "category" end
+	if filterOn then
+		local why = X.TrendsLeaveOut(key, it)
+		if why then return "filter", why end
+	end
+	if P.lvl then
+		local why = lvlOut(key, it, P)
+		if why then return "picker", why end
+	end
+	return nil
+end
+function X.TrendsPickOut(key, it)
+	local P = X.TrendsPicker()
+	if P.cat and catOut(key, P) then return "category" end
+	if P.lvl then return lvlOut(key, it or X.Items()[key], P) end
+	return nil
+end
+-- the game loaded an item the level range kept without knowing its level: worked out again (once, REDO_WAIT seconds
+-- after the last one) only when its level puts it outside the range
+local function levelCame(id)
+	id = tonumber(id)
+	if not id or not unsureLvl[id] then return end
+	unsureLvl[id] = nil
+	local P = X.TrendsPicker()
+	if not P.lvl then return end
+	local lv = X.TrendsLevelOf(id)
+	if lv == nil then unsureLvl[id] = true return end
+	if lvlWhy(lv, P) then X.Debounce("trends picker", REDO_WAIT, X.TrendsFilterChanged) end
+end
+X.On("GET_ITEM_INFO_RECEIVED", function(id, ok) if ok ~= false then levelCame(id) end end)
+X.On("ITEM_DATA_LOAD_RESULT", function(id, ok) if ok ~= false then levelCame(id) end end)
+
+-- changes the picker: t = {cat, label, from, to, noLevel} (fields left out stay); true when something changed (then
+-- every Trends page is worked out again)
+function X.TrendsSetPicker(t)
+	local S = X.S()
+	local before = S.trendsCat .. "|" .. num(S.trendsLvlFrom) .. "|" .. num(S.trendsLvlTo) .. "|" .. tostring(S.trendsNoLevel ~= false)
+	if t.cat ~= nil then
+		S.trendsCat = tostring(t.cat)
+		S.trendsCatLabel = t.label or ""
+	end
+	if t.from ~= nil then S.trendsLvlFrom = num(t.from) end
+	if t.to ~= nil then S.trendsLvlTo = num(t.to) end
+	if t.noLevel ~= nil then S.trendsNoLevel = t.noLevel and true or false end
+	local after = S.trendsCat .. "|" .. num(S.trendsLvlFrom) .. "|" .. num(S.trendsLvlTo) .. "|" .. tostring(S.trendsNoLevel ~= false)
+	if before == after then return false end
+	X.TrendsFilterChanged()
+	return true
+end
+
+-- [[ the categories ]] names: the class as on the Item groups page (X.ItemGroup), the subclass the game's own
+local subNames = {} -- ["7:5"] = "Cloth" (from the items walked)
+local function className(c)
+	local name = X.ITEM_GROUPS[c]
+	if not name and C_Item.GetItemClassInfo then name = X.Plain(X.Try(C_Item.GetItemClassInfo, c)) end
+	return (type(name) == "string" and name ~= "") and name or ("Group " .. tostring(c))
+end
+function X.TrendsCatName(cat)
+	if not cat or cat == "" then return "All categories" end
+	local c, s = tostring(cat):match("^(%-?%d+):(%-?%d+)$")
+	if not c then return className(tonumber(cat)) end
+	c, s = tonumber(c), tonumber(s)
+	local sub = subNames[cat]
+	if not sub then
+		local S = X.S()
+		if S.trendsCat == cat and S.trendsCatLabel and S.trendsCatLabel ~= "" then return S.trendsCatLabel end
+		if C_Item.GetItemSubClassInfo then sub = X.Plain(X.Try(C_Item.GetItemSubClassInfo, c, s)) end
+		if type(sub) ~= "string" or sub == "" then sub = "type " .. tostring(s) end
+	end
+	return className(c) .. ": " .. sub
+end
+-- every class and subclass among the items known, with how many items each (kept until the items change)
+local catCache = {}
+function X.TrendsCategories()
+	local items = X.Items()
+	local n = 0
+	for _ in pairs(items) do n = n + 1 end
+	if catCache.items == items and catCache.n == n and catCache.ver == version then return catCache.list end
+	local byClass = {}
+	for key in pairs(items) do
+		local c, s, _, sname = X.ItemGroup(key)
+		if c then
+			local e = byClass[c]
+			if not e then e = {cat = tostring(c), c = c, name = className(c), n = 0, subs = {}, bySub = {}} byClass[c] = e end
+			e.n = e.n + 1
+			if s then
+				local sk = c .. ":" .. s
+				local se = e.bySub[s]
+				if not se then
+					if sname and not subNames[sk] then subNames[sk] = sname end
+					se = {cat = sk, name = subNames[sk] or ("type " .. s), n = 0}
+					e.bySub[s] = se
+					e.subs[#e.subs + 1] = se
+				end
+				se.n = se.n + 1
+			end
+		end
+	end
+	local list = {}
+	for _, e in pairs(byClass) do
+		e.bySub = nil
+		table.sort(e.subs, function(a, b) return a.name:lower() < b.name:lower() end)
+		list[#list + 1] = e
+	end
+	table.sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
+	catCache.items, catCache.n, catCache.ver, catCache.list = items, n, version, list
+	return list
+end
+
+-- "Armor: Cloth, level 40-60 (and items with no level)" or "" (nothing picked)
+function X.TrendsPickerText()
+	local P = X.TrendsPicker()
+	if not P.on then return "" end
+	local parts = {}
+	if P.cat then parts[1] = X.TrendsCatName(P.cat) end
+	if P.lvl then
+		local r
+		if P.from > 0 and P.to > 0 then
+			r = P.from == P.to and ("level " .. P.from) or ("level " .. P.from .. "-" .. P.to)
+		elseif P.from > 0 then r = "level " .. P.from .. " and up"
+		else r = "level up to " .. P.to end
+		parts[#parts + 1] = r .. (P.noLevel and " (and items with no level)" or " (no items without a level)")
+	end
+	return table.concat(parts, ", ")
+end
+-- the foot lines: "showing only Armor: Cloth, level 40-60 (12,345 other items not shown)" or ""
+function X.TrendsOutsideText(outside)
+	local picked = X.TrendsPickerText()
+	if picked == "" then return "" end
+	return "showing only " .. picked .. ((outside and outside > 0) and (" (" .. X.Num(outside) .. " other items not shown)") or "")
 end
 -- the game confirmed the quality of items the filter was not sure of: worked out again only when one of them came in
 -- different from what the filter went by, once REDO_WAIT seconds after the last one
@@ -539,16 +772,20 @@ X.TrendsPointBefore = pointBefore -- (tests)
 -- [[ what changed ]] from = the start of the period (seconds)
 function X.TrendsChangesBuilder(from, now)
 	now = now or X.Now()
-	local C = {from = from, now = now, risers = {}, fallers = {}, soldOut = {}, flooded = {}, new = {}, back = {}, seen = 0,
-		left = 0, leftBy = {}}
+	local C = {from = from, now = now, risers = {}, fallers = {}, soldOut = {}, seen = 0, left = 0, leftBy = {}, outside = 0}
 	local filterOn = X.TrendsFilterOn()
+	local pick = X.TrendsPicker()
+	local skip = X.TrendsSkip
 	function C.add(key, it)
 		local cur = it and it.cur
 		if not cur or not cur.t then return end
-		if filterOn then
-			local why = X.TrendsLeaveOut(key, it)
-			if why then
+		if filterOn or pick.on then
+			local kind, why = skip(key, it, pick, filterOn)
+			if kind == "filter" then
 				C.left, C.leftBy[why] = C.left + 1, (C.leftBy[why] or 0) + 1
+				return
+			elseif kind then
+				C.outside = C.outside + 1
 				return
 			end
 		end
@@ -561,12 +798,7 @@ function X.TrendsChangesBuilder(from, now)
 		if cur.t >= from then C.seen = C.seen + 1 end
 		local qty = cur.qty or 0
 		local price = cur.mkt or cur.min
-		if firstSeen and firstSeen > from then
-			if qty > 0 or cur.t >= from then
-				C.new[#C.new + 1] = {key = key, first = firstSeen, qty = qty, price = price}
-			end
-			return
-		end
+		if firstSeen and firstSeen > from then return end -- first seen in the period: nothing to compare with
 		if cur.t < from then return end -- not seen since: nothing to tell
 		-- the last point at or before the start of the period (up to 8 days before)
 		local before = pointBefore(it, from, from - 8 * DAY)
@@ -576,13 +808,7 @@ function X.TrendsChangesBuilder(from, now)
 			C.soldOut[#C.soldOut + 1] = {key = key, qty0 = qty0, price0 = price0, t = cur.t}
 			return
 		end
-		if qty0 < 0.5 then
-			if qty > 0 then C.back[#C.back + 1] = {key = key, qty = qty, price = price} end
-			return
-		end
-		if qty >= qty0 * 2 and qty - qty0 >= FLOOD_UNITS then
-			C.flooded[#C.flooded + 1] = {key = key, qty0 = qty0, qty = qty, change = (qty / qty0 - 1) * 100}
-		end
+		if qty0 < 0.5 then return end -- none listed at the start: no price to compare with
 		if price0 and price0 > 0 and price and price > 0 and qty > 0 and not X.CrazyPrice(price, price0) then
 			local ch = price / price0 - 1
 			local row = {key = key, price0 = price0, price = price, change = ch * 100}
@@ -601,14 +827,11 @@ function X.TrendsChangesBuilder(from, now)
 		end)
 		for i = #list, LIST_CAP + 1, -1 do list[i] = nil end
 	end
-	-- one list per call (the job runs one call a frame); true when all six are done
+	-- one list per call (the job runs one call a frame); true when all three are done
 	local CAPS = {
 		{"risers", function(r) return r.change end},
 		{"fallers", function(r) return -r.change end},
 		{"soldOut", function(r) return (r.price0 or 0) * r.qty0 end},
-		{"flooded", function(r) return r.change end},
-		{"new", function(r) return r.first end},
-		{"back", function(r) return (r.price or 0) * r.qty end},
 	}
 	local capped = 0
 	function C.finishStep()

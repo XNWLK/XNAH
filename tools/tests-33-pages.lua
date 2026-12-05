@@ -73,7 +73,7 @@ T.scene("pages: the three page functions (Trends, Items, Your gold)", function()
 	W.advance(0.5)
 	local p = X.UI.tabs.trends.panel
 	T.check("trends: built once", tp.builds, 1)
-	T.check("trends: page size", tp.w .. " x " .. tp.h, "1080 x 574")
+	T.check("trends: page size", tp.w .. " x " .. tp.h, "1080 x 550")
 	T.ok("trends: the first page shown at first", tp0.refreshes > 0 and tp.refreshes == 0, tp0.refreshes .. "/" .. tp.refreshes)
 	W.click("Test Trend", p)
 	W.advance(0.3)

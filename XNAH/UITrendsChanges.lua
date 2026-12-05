@@ -1,14 +1,20 @@
 -- Trends view, What changed page (UI.AddTrendsPage, order 4): a short report of what moved on the auction house in a
--- period - since your last visit to this page, the last day or the last 7 days. Six lists: biggest risers, biggest
--- fallers, sold out (listed at the start, none now), flooded (far more listed), new (first seen in the period) and
--- back (none listed at the start, listed now). Click a row to see the item; right-click for the item menu.
--- The lists come from X.TrendsChanges (Trends.lua), worked out a little per frame while the page is shown.
+-- period - since your last visit to this page, the last day or the last 7 days. Three lists across the top: biggest
+-- risers, biggest fallers and sold out (listed at the start, none now); under them one wide table, "Your tracked items":
+-- every item you track with its price now, its usual price, how far it is from it, its price change in the period
+-- picked and over 7 / 30 days, a 7-day line, how many are listed against how many usually are, how many sell a day and
+-- your own profit on it. Click a row to see the item (and, while the auction house is open, search it there:
+-- SearchClick.lua); right-click for the item menu.
+-- The three lists come from X.TrendsChanges (Trends.lua), worked out a little per frame while the page is shown, and
+-- follow the item picker above the page and the smart filter. The tracked items are your own choice: always all of
+-- them, in your own order (X.WatchOrder) until you sort by a column ("Your order" goes back).
 -- "Your last visit" = the last time this page was shown in an earlier session (setting trendsLastVisit); on the very
 -- first visit the last day is used.
 local ADDON, X = ...
 local K, UI = X.K, X.UI
 
 local GREY = "|cff999999"
+local GOLD = "|cffffd100"
 local NONE = "|cff666666-|r"
 local DAY = 86400
 
@@ -22,6 +28,8 @@ local RANGES = {
 	{"7 days", 56, "7 days", "What changed in the last 7 days."},
 }
 local KINDS = {"visit", "day", "week"}
+-- the title of the tracked table's period column for each range
+local PERIOD_TITLES = {"Since visit", "Last day", "Last 7 days"}
 
 -- when this page was shown before this session (false: never)
 local visitFrom
@@ -32,13 +40,9 @@ local function itemCol(w)
 	return {"Item", w, "LEFT", text = function(r) return UI.ItemCell(r.key) end,
 		sort = function(r) return (X.ItemName(r.key) or ""):lower() end, desc = false}
 end
-local function usual(r)
-	if r.usual == nil then r.usual = X.Usual(r.key) or false end
-	return r.usual or nil
-end
 local ITEM_TIP = "The item. Click to see it on the Items view; right-click for its menu."
 
--- the six lists: field of the result, title, help, columns, column tips, first sort {column, descending}, empty text
+-- the three lists: field of the result, title, help, columns, column tips, first sort {column, descending}, empty text
 local LISTS = {
 	{"risers", "Rising most", "Items whose price went up at least 10% since the start of the period (market value then and now).",
 		{itemCol(161),
@@ -61,33 +65,171 @@ local LISTS = {
 		{"Price then", 80, "RIGHT", text = function(r) return money(r.price0) end, sort = function(r) return r.price0 end}},
 		{ITEM_TIP, "How many were listed at the start of the period.", "Its market value at the start of the period."},
 		{3, true}, "Nothing sold out."},
-	{"flooded", "Flooded", "Items with at least twice as many listed as at the start of the period (and 10 or more " ..
-		"extra): prices may drop, better wait before selling.",
-		{itemCol(173),
-		{"Before", 52, "RIGHT", text = function(r) return units(r.qty0) end, sort = function(r) return r.qty0 end},
-		{"Now", 52, "RIGHT", text = function(r) return units(r.qty) end, sort = function(r) return r.qty end},
-		{"Change", 56, "RIGHT", text = function(r) return UI.TrendsPct(r.change, 0) end, sort = function(r) return r.change end}},
-		{ITEM_TIP, "How many were listed at the start of the period.", "How many are listed now.",
-			"How much the number listed went up."},
-		{4, true}, "Nothing flooded."},
-	{"new", "New on the auction house", "Items XNAH saw for the first time in this period.",
-		{itemCol(151),
-		{"First seen", 62, "RIGHT", text = function(r) return X.Ago(r.first) end, sort = function(r) return r.first end},
-		{"Listed", 50, "RIGHT", text = function(r) return units(r.qty) end, sort = function(r) return r.qty end},
-		{"Price", 70, "RIGHT", text = function(r) return money(r.price) end, sort = function(r) return r.price end}},
-		{ITEM_TIP, "When XNAH first saw it on the auction house.", "How many are listed now.", "Its market value now."},
-		{2, true}, "Nothing new."},
-	{"back", "Back on the auction house", "Items that had none listed at the start of the period and are listed again now.",
-		{itemCol(143),
-		{"Listed", 50, "RIGHT", text = function(r) return units(r.qty) end, sort = function(r) return r.qty end},
-		{"Price", 70, "RIGHT", text = function(r) return money(r.price) end, sort = function(r) return r.price end},
-		{"Usual", 70, "RIGHT", text = function(r) return money(usual(r)) end, sort = usual}},
-		{ITEM_TIP, "How many are listed now.", "Its market value now.",
-			"Its usual price (the 30-day average, else 7 or 3 days): is it back cheap or dear?"},
-		{3, true}, "Nothing came back."},
 }
 
+-- [[ your tracked items ]] one row per tracked item, its numbers worked out once per refresh (sorting reads them)
+local SPARK_COL = 8
+local SPARK_W, SPARK_H = 40, 12
+local function sparkOf(key) return X.Spark(key, true) end
+local function pctCell(v) return UI.TrendsPct(v, 0) end
+local function rateText(v)
+	if not v then return NONE end
+	if v < 10 then return string.format("%.1f", v) end
+	return X.Num(X.Round(v))
+end
+local TRACKED = {
+	{"Item", 296, "LEFT", text = function(r) return UI.ItemCell(r.key) end,
+		sort = function(r) return (X.ItemName(r.key) or r.key):lower() end, desc = false},
+	{"Price now", 84, "RIGHT", text = function(r)
+		if r.listed == 0 then return GREY .. "none listed|r" end
+		return UI.MoneyCell(r.price, r.stale)
+	end, sort = function(r) return r.price end},
+	{"Usual", 84, "RIGHT", text = function(r) return money(r.usual) end, sort = function(r) return r.usual end},
+	{"Vs usual", 60, "RIGHT", text = function(r) return pctCell(r.vs) end, sort = function(r) return r.vs end},
+	{"Since visit", 66, "RIGHT", text = function(r) return pctCell(r.period) end, sort = function(r) return r.period end},
+	{"7 days", 56, "RIGHT", text = function(r) return pctCell(r.c7) end, sort = function(r) return r.c7 end},
+	{"30 days", 56, "RIGHT", text = function(r) return pctCell(r.c30) end, sort = function(r) return r.c30 end},
+	-- the line itself is drawn over this cell (drawSpark); "-" when there is no line (fewer than 2 days with a price)
+	{"7-day line", 64, "LEFT", text = function(r) return sparkOf(r.key) == false and (GREY .. "   -|r") or "" end,
+		sort = function(r) local c = sparkOf(r.key) return c and c.change or nil end},
+	{"Listed", 56, "RIGHT", text = function(r)
+		if not r.listed then return NONE end
+		return r.listed == 0 and (GREY .. "0|r") or X.Num(r.listed)
+	end, sort = function(r) return r.listed end},
+	{"Usually", 64, "RIGHT", text = function(r) return r.qty7 and X.Num(X.Round(r.qty7)) or NONE end,
+		sort = function(r) return r.qty7 end},
+	{"Sells a day", 66, "RIGHT", text = function(r) return rateText(r.rate) end, sort = function(r) return r.rate end},
+	{"Your profit", 92, "RIGHT", text = function(r) return r.profit and X.Money(r.profit, true) or NONE end,
+		sort = function(r) return r.profit end},
+}
+local TRACKED_TIPS = {
+	"The items you track (Items view), in your own order until you sort by a column (\"Your order\" goes back). Click " ..
+		"one to see it on the Items view; right-click for its menu.",
+	"Its market value at the last scan or search (the typical price of the cheapest listings). Grey: the price is old. " ..
+		"\"none listed\": none were up for sale then.",
+	"Its usual price: the average of the last 30 days (else 7 or 3 days).",
+	"The price now against the usual price: +20% = 20% dearer than usual (a good time to sell), -20% = 20% cheaper " ..
+		"(a good time to buy).",
+	function()
+		return "How much its price moved in the period picked above (" .. (RANGES[X.S().trendsChangesRange] or RANGES[1])[1]:lower() ..
+			"): the price now against its price at the start of the period. A dash: no price then."
+	end,
+	"How much its price moved in the last 7 days (market value now against the day price 7 days ago).",
+	"How much its price moved in the last 30 days.",
+	"The price over the last 7 days as a small line, one point a day. Green: up 3% or more from the first day to the " ..
+		"last. Red: down 3% or more. Grey: about the same. Sorting by it: the biggest move up first.",
+	"How many are listed now (at the last scan or search).",
+	"How many are usually listed: the average of the last 7 days. Far more listed now than usually = prices may drop; " ..
+		"far fewer = a chance to sell.",
+	"About how many sell a day (from comparing full scans, or your own sales when they are more). A rough guess.",
+	"Your profit on this item from your sales and buys (Your gold view): what you sold it for after the cut, minus what " ..
+		"you paid and the deposits you lost. A dash: you never sold it.",
+}
+
+-- the numbers of one tracked item; from = the start of the period picked
+local function trackedRow(key, i, items, from)
+	local it = items[key]
+	local r = {key = key, order = i}
+	local cur = it and it.cur
+	if cur then
+		r.listed = cur.qty or 0
+		if r.listed > 0 then r.price = cur.mkt or cur.min end
+		r.stale = not X.Fresh(it)
+	end
+	local usual, st = X.Usual(key)
+	r.usual = usual
+	r.qty7 = st and st.qty7
+	if r.price and usual and usual > 0 then r.vs = (r.price / usual - 1) * 100 end
+	if r.price and it then
+		local before = X.TrendsPointBefore(it, from, from - 8 * DAY)
+		local p0 = before and (before[3] or before[2])
+		if p0 and p0 > 0 and not X.CrazyPrice(r.price, p0) then r.period = (r.price / p0 - 1) * 100 end
+	end
+	if X.PriceChange then r.c7, r.c30 = X.PriceChange(key, 7), X.PriceChange(key, 30) end
+	r.rate = X.SaleRate and X.SaleRate(key) or nil
+	local li = X.LedgerItem and X.Try(X.LedgerItem, key)
+	if type(li) == "table" and ((li.sold or 0) > 0 or (li.lost or 0) > 0) then r.profit = li.profit end
+	return r
+end
+X.TrendsTrackedRow = trackedRow -- (tests)
+
+-- the 7-day line of a row (Sparkline.lua), made once per row (rows are reused while scrolling)
+local function drawSpark(rowFrame, key)
+	local s = rowFrame.xnahSpark
+	if not s then
+		s = K.Sparkline(rowFrame, SPARK_W, SPARK_H)
+		local cell = rowFrame.cols and rowFrame.cols[SPARK_COL]
+		if cell then s:SetPoint("LEFT", cell, "LEFT", 4, 0) else s:SetPoint("RIGHT", rowFrame, "RIGHT", -3, 0) end
+		rowFrame.xnahSpark = s
+	end
+	local c = key and sparkOf(key)
+	s:SetData(c or nil)
+	s:SetShown(c and true or false)
+end
+
+local function onRowClick(r, button, rowFrame)
+	if button == "RightButton" then UI.ItemMenu(rowFrame, r.key) else UI.ShowItem(r.key) end
+end
+
 local refresh
+-- the "Your order" button: lit while the table is in your own order (no column sort)
+local function orderButton(page, tbl)
+	local own = tbl.sortCol == nil
+	page.order:SetLabel(own and (GOLD .. "Your order|r") or (GREY .. "Your order|r"))
+	page.order:SetSelected(own)
+end
+
+local function buildTracked(page, w, y, h)
+	local title = K.Label(page, "Your tracked items", "GameFontNormalSmall")
+	title:SetPoint("TOPLEFT", 0, y)
+	local hot = CreateFrame("Frame", nil, page)
+	hot:SetAllPoints(title)
+	hot:EnableMouse(true)
+	K.Tooltip(hot, "Your tracked items", "Every item you track (Items view): where its price stands now, how it moved, " ..
+		"how much is listed and sells, and your own profit on it. All of them, whatever the item picker above the page " ..
+		"and the smart filter show (they are your own choice). Track an item with the star on its page or its right-click menu.")
+	page.trackedNote = K.Label(page, GREY .. "all of them: the item picker and the smart filter do not apply here|r",
+		"GameFontHighlightSmall")
+	page.trackedNote:SetPoint("TOPLEFT", 130, y)
+	page.trackedNote:SetWidth(460)
+	page.trackedNote:SetWordWrap(false)
+	page.order = K.Flat(page, 80, 16)
+	page.order:SetPoint("TOPRIGHT", page, "TOPLEFT", w - 64, y + 2)
+	page.order.label:SetJustifyH("CENTER")
+	page.order:SetScript("OnClick", function()
+		local tbl = page.tracked
+		tbl.sortCol = nil
+		if tbl.saveKey then X.S().sorts[tbl.saveKey] = nil end
+		refresh(page)
+	end)
+	K.Tooltip(page.order, "Your order", "The tracked items in your own order (the order of the Items view's list; drag " ..
+		"rows there to change it). Click a column title to sort by it instead.")
+	page.trackedCount = K.Label(page, "", "GameFontDisableSmall", "RIGHT")
+	page.trackedCount:SetPoint("TOPRIGHT", page, "TOPLEFT", w, y)
+	page.trackedCount:SetWidth(60)
+	for i, c in ipairs(TRACKED) do c.tip = TRACKED_TIPS[i] end -- the hover line of each column title
+	local tbl = K.Table(page, w, h, TRACKED, onRowClick)
+	tbl:SetPoint("TOPLEFT", 0, y - 34)
+	for _, hdr in ipairs(tbl.headers or {}) do hdr:SetWordWrap(false) end
+	-- after each redraw (sorting, scrolling): the 7-day lines; lines that had to wait for the next frame: sorted and
+	-- drawn again then
+	local base = tbl.Refresh
+	function tbl:Refresh()
+		base(self)
+		for i, rowFrame in ipairs(self.rows) do
+			local r = self.items[i + self.offset]
+			if r and rowFrame:IsShown() then drawSpark(rowFrame, r.key)
+			elseif rowFrame.xnahSpark then rowFrame.xnahSpark:Hide() end
+		end
+		if page.order then orderButton(page, self) end
+		if X.SparkBusy() then X.SparkAgain(self, function() if self:IsVisible() then self:Sort() end end) end
+	end
+	-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch)
+	if UI.SearchClickAttach then UI.SearchClickAttach(tbl, {name = "What changed: your tracked items"}) end
+	page.tracked = tbl
+end
+
+local LIST_H = 170 -- the three lists (9 rows each)
 local function build(page, w, h)
 	page.ranges = UI.TrendsButtons(page, 0, 0, RANGES, function(i) X.S().trendsChangesRange = i refresh(page) end)
 	page.since = K.Label(page, "", "GameFontHighlightSmall")
@@ -96,11 +238,10 @@ local function build(page, w, h)
 	page.since:SetWordWrap(false)
 	local gap = 10
 	local cw = math.floor((w - 2 * gap) / 3)
-	local rowH = math.floor((h - 26) / 2)
+	local y = -26
 	page.lists = {}
 	for i, def in ipairs(LISTS) do
-		local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
-		local x, y = col * (cw + gap), -26 - row * rowH
+		local x = (i - 1) * (cw + gap)
 		local title = K.Label(page, def[2], "GameFontNormalSmall")
 		title:SetPoint("TOPLEFT", x, y)
 		title:SetWidth(cw - 60)
@@ -113,15 +254,25 @@ local function build(page, w, h)
 		count:SetPoint("TOPRIGHT", page, "TOPLEFT", x + cw, y)
 		count:SetWidth(60)
 		for j, c in ipairs(def[4]) do c.tip = def[5][j] end -- the hover line of each column title
-		local tbl = K.Table(page, cw, rowH - 34 - 6, def[4], function(r, button, rowFrame)
-			if button == "RightButton" then UI.ItemMenu(rowFrame, r.key) else UI.ShowItem(r.key) end
-		end)
+		local tbl = K.Table(page, cw, LIST_H, def[4], onRowClick)
 		tbl:SetPoint("TOPLEFT", x, y - 34)
 		-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch)
 		if UI.SearchClickAttach then UI.SearchClickAttach(tbl, {name = "What changed list (" .. tostring(def[2]) .. ")"}) end
 		tbl:SortBy(def[6][1], def[6][2])
 		page.lists[i] = {tbl = tbl, count = count, def = def}
 	end
+	local ty = y - 34 - LIST_H - 14
+	buildTracked(page, w, ty, h + ty - 34 - 4)
+end
+
+local function fillTracked(page, ri, from)
+	local items = X.Items()
+	local rows = {}
+	for i, key in ipairs(X.WatchOrder()) do rows[i] = trackedRow(key, i, items, from) end
+	TRACKED[5][1] = PERIOD_TITLES[ri] or PERIOD_TITLES[1]
+	page.tracked:SetRows(rows, "Nothing tracked yet. Track an item with the star on its page (Items view) or its " ..
+		"right-click menu.")
+	page.trackedCount:SetText(#rows > 0 and (X.Num(#rows) .. " items") or "")
 end
 
 refresh = function(page)
@@ -134,6 +285,8 @@ refresh = function(page)
 	local from
 	if ri == 1 then from = visitFrom or (now - DAY) elseif ri == 2 then from = now - DAY else from = now - 7 * DAY end
 	local res, busy, progress = X.TrendsChanges(KINDS[ri], from)
+	-- the tracked items need no slow work: shown at once (from the start the lists use, once they have one)
+	fillTracked(page, ri, res and res.from or from)
 	if not res then
 		for _, l in ipairs(page.lists) do
 			l.tbl:SetRows({}, busy and "Working it out ..." or "No prices yet.")
@@ -143,19 +296,18 @@ refresh = function(page)
 		return busy and "working ..." or nil
 	end
 	local total = 0
+	local picked = X.TrendsPickerOn()
 	for _, l in ipairs(page.lists) do
 		local rows = res[l.def[1]] or {}
-		local empty = l.def[7]
-		if l.def[1] == "new" and res.tooYoung then
-			rows, empty = {}, "XNAH's prices start after this time, so it cannot tell what is new."
-		end
-		l.tbl:SetRows(rows, empty)
+		l.tbl:SetRows(rows, picked and (l.def[7] .. " (among the items picked above)") or l.def[7])
 		l.count:SetText(#rows > 0 and X.Num(#rows) or "")
 		total = total + #rows
 	end
 	local text = "Since " .. X.Date(res.from, "%b %d %H:%M") .. " (" .. X.Ago(res.from) .. ")"
 	if ri == 1 and not visitFrom then text = text .. GREY .. " - your first visit: the last 24 hours|r" end
 	text = text .. GREY .. "   " .. X.Num(res.seen) .. " items seen since then|r"
+	local shown = X.TrendsOutsideText(res.outside)
+	if shown ~= "" then text = text .. "  " .. GOLD .. "(" .. shown .. ")|r" end
 	local left = X.TrendsLeftText(res.left)
 	if left ~= "" then text = text .. GREY .. "  (" .. left .. ")|r" end
 	if res.tooYoung then text = text .. GREY .. "  (XNAH's prices start later than that)|r" end
@@ -168,4 +320,4 @@ end
 function UI.TrendsChangesReset() visitFrom = nil end
 
 UI.AddTrendsPage("changes", "What changed", build, refresh, 4,
-	"What moved since your last visit, in a day or in 7 days. Click an item to see it.")
+	"What moved since your last visit, in a day or in 7 days, and where your tracked items stand. Click an item to see it.")

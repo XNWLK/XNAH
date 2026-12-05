@@ -142,7 +142,8 @@ end
 -- [[ items ]] W.items[id] = {name, quality, sell (vendor pays), stack (max stack; > 1 = a "commodity" on the auction house),
 -- nocommodity = true (it stacks, but is sold like gear: one auction per stack, a price of one per auction row), icon,
 -- uncached = true (details not loaded until asked), never = true (never loads), qualityLater = true (with uncached:
--- C_Item.GetItemQualityByID gives nothing until it is loaded), class / subClass / subType (C_Item.GetItemInfoInstant)}
+-- C_Item.GetItemQualityByID gives nothing until it is loaded), class / subClass / subType (C_Item.GetItemInfoInstant),
+-- minLevel (the required level, 5th return of C_Item.GetItemInfo; 0 when not set)}
 -- (14340 = Forever's "of Shadow Wrath": one of the bonuses with a record of its own, tests-51; the others go to the plain item)
 W.SUFFIXES = {[-5] = "of the Monkey", [-11] = "of the Eagle", [-19] = "of the Bear", [-23] = "of the Owl", [-31] = "of the Tiger",
 	[14340] = "of Shadow Wrath"}
@@ -960,7 +961,7 @@ local function makeEnv()
 				if it then requestLoad(id) end
 				return nil
 			end
-			return W.itemName(id, suffix), W.link(id, suffix), it.quality or 1, 30, 1, it.stack and it.stack > 1 and "Trade Goods" or "Armor", "",
+			return W.itemName(id, suffix), W.link(id, suffix), it.quality or 1, 30, it.minLevel or 0, it.stack and it.stack > 1 and "Trade Goods" or "Armor", "",
 				it.stack or 1, "", W.icon(id), it.sell or 0, 7, 0, 0, 0, nil, (it.stack or 1) > 1, ""
 		end,
 		GetItemInfoInstant = function(x)

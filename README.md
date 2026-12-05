@@ -71,8 +71,14 @@ how old the last scan is, **Full scan**, **Scan tracked**, a **Find** box and th
     line and the items of it that rose and fell the most.
   - **Auction house size**: how much gold, how many auctions, items and units are listed over time, and on which
     weekdays and hours the auction house is fullest.
-  - **What changed**: since your last visit, the last day or the last 7 days - biggest risers and fallers, sold out,
-    flooded, new and back on the market.
+  - **What changed**: since your last visit, the last day or the last 7 days - biggest risers and fallers and what
+    sold out, and a wide table of **your tracked items**: price now against usual, how it moved in the period and over
+    7 and 30 days, a 7-day line, how many are listed against how many usually are, how many sell a day and your own
+    profit on each.
+  - An **item picker** above the pages narrows the market index, item groups and What changed to one kind of item
+    (an item class like Armor, or a type like Cloth armour, Herbs or Potions) and / or a **required level range**
+    (like the auction house's own level filter), with a tick box to keep items that need no level (cloth, herbs, ore).
+    It is remembered between sessions.
 
 Also:
 
