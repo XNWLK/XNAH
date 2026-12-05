@@ -296,6 +296,7 @@ end
 
 T.scene("trends 34: the four pages with a 10-day market", function()
 	local X = W.start()
+	X.S().trendsSlow = false -- (the slow items filter has scenes of its own: tests-57)
 	tenDays(X)
 	local shown = spyShow(X, function()
 		-- Market index

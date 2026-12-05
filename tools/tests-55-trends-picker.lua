@@ -231,10 +231,12 @@ T.scene("trends picker 55: the bar - menu, level boxes, tick box, redo, remember
 	local bar = p.picker
 	local ip = p.pages.index
 	T.ok("the bar is there", bar and bar.cat:IsVisible() and bar.from:IsVisible() and bar.noLevel:IsVisible())
-	T.check("pages under it: 550 high", select(2, ip:GetSize()), 550)
+	T.check("pages under it: 528 high", select(2, ip:GetSize()), 528)
 	T.ok("the category button: All categories", has(W.plain(bar.cat.label.text), "All categories"), bar.cat.label.text)
 	T.ok("no level range: the tick box is off", not bar.noLevel:IsEnabled())
-	T.ok("the note: every item", has(W.plain(bar.note.text), "Showing every item"), bar.note.text)
+	T.ok("the note: nothing picked, the filters that are on", has(W.plain(bar.note.text),
+		"Left out: grey items and white gear, trash greens, items under 10g traded a day") and
+		not has(W.plain(bar.note.text), "Showing"), bar.note.text)
 	T.ok("the category's hover", has(tipOf(bar.cat), "an item class of the game"), tipOf(bar.cat))
 	T.ok("the level box's hover", has(tipOf(bar.from), "required level"), tipOf(bar.from))
 	T.ok("the tick box's hover", has(tipOf(bar.noLevel), "cloth, herbs, ore"), tipOf(bar.noLevel))

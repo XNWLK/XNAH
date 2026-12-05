@@ -137,6 +137,7 @@ T.scene("trends greens 56: trash greens - the rule, both settings, the left-out 
 	T.ok("basic off: the grey fang rose, the plain boots are in no list", risers["97007"] and not risers["97002"])
 	-- both off: everything
 	X.TrendsSetTrashGreens(false)
+	S.trendsSlow = false -- (the slow items, after v0.18.0: tests-57)
 	T.ok("both off: no filter", not X.TrendsFilterOn())
 	res = run(X)
 	T.check("both off: basket = every item", res.index[7].basket, ALL)

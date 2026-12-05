@@ -165,11 +165,11 @@ local function build(page, w, h)
 	page.sub:SetPoint("TOPLEFT", RX, -18)
 	page.sub:SetWidth(page.rw)
 	page.sub:SetWordWrap(false)
-	page.graph = K.Graph(page, page.rw, 186)
+	page.graph = K.Graph(page, page.rw, 164) -- (186 before the picker bar got its second row)
 	page.graph:SetPoint("TOPLEFT", RX, -36)
-	page.risers = moverTable(page, -232, 132, "Rising most (30 days)",
+	page.risers = moverTable(page, -210, 132, "Rising most (30 days)",
 		"The items of this group whose price went up the most in the last 30 days (items with enough days of prices).")
-	page.fallers = moverTable(page, -406, h - 406 - 34, "Falling most (30 days)",
+	page.fallers = moverTable(page, -384, h - 384 - 34, "Falling most (30 days)",
 		"The items of this group whose price went down the most in the last 30 days.")
 	page.risers:SortBy(4, true)
 	page.fallers:SortBy(4, false)

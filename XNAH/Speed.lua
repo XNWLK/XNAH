@@ -74,6 +74,9 @@ local function totals(key)
 	end
 	return units, minutes
 end
+-- [[ X.SpeedTotals(key) ]] -> units seen bought and minutes watched over the last 30 days (nil, nil: never watched);
+-- the Trends "slow items" filter (Trends.lua) asks how long an item was watched
+X.SpeedTotals = totals
 
 -- what you sold yourself, per day (from the sales ledger, when it knows): a sure lower limit
 local function ownPerDay(key)

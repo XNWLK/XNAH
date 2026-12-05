@@ -2,7 +2,7 @@
 -- at the top (the same buttons as the pages of Your gold). This file is only the frame around them: the pages come
 -- from other files, each adding itself when it loads with
 --   UI.AddTrendsPage(key, title, build(page, w, h), refresh(page), order, help)
--- page = a frame of the area under the buttons, w x h = 1080 x 550 (UI.W x UI.H - 50). build(page, w, h) runs once when
+-- page = a frame of the area under the buttons, w x h = 1080 x 528 (UI.W x UI.H - 72). build(page, w, h) runs once when
 -- the view is first opened; refresh(page) runs whenever the view refreshes while the page is shown (picked, new prices,
 -- a scan ...) and may return a short text for the top right ("1,234 items"). Lowest order first. help = the grey line
 -- next to the buttons. With no page added the view says "Nothing here yet".
@@ -12,16 +12,20 @@
 -- the pages worked out (X.TrendsSetPicker). In the same row two tick boxes (after v0.17.0, Xn): "Filter out trash
 -- greens" (green gear but Wrath / Protection left out, setting trendsTrashGreens: the pages redo) and "Shorten names"
 -- (Wrath / Protection items shown as "... of Shadow Wrath" in the lists, setting trendsShortNames; UI.TrendsItemColumn /
--- UI.TrendsItemCell / UI.TrendsNamedTable below). The Auction house size page counts whole full scans: there the bar
--- only says that the picker does not apply.
+-- UI.TrendsItemCell / UI.TrendsNamedTable below). A second row (after v0.18.0, Xn): "Filter out slow items: under [10]
+-- gold traded a day" (settings trendsSlow / trendsSlowGold, rule X.TrendsTrade / X.TrendsSlow in Trends.lua: the pages
+-- redo) and the note of what the pages show (UI.TrendsNoteText: the picker and every filter part that is on; its hover
+-- says it all). The Auction house size page counts whole full scans: there the bar only says that the picker does not
+-- apply.
 -- Read-only, like every view (no buttons that buy, post or cancel).
 local ADDON, X = ...
 local K, UI = X.K, X.UI
 
 local GREY = "|cff999999"
 local GOLD = "|cffffd100"
-local TOP = 50       -- the pages start here (under the page buttons and the item picker)
+local TOP = 72       -- the pages start here (under the page buttons and the two rows of the item picker)
 local BAR_Y = -25    -- the item picker's row
+local ROW2_Y = -48   -- its second row: "Filter out slow items" and the note of what the pages show
 local MENU_ROWS = 26 -- rows K.Menu shows at once (more: the mouse wheel)
 -- pages the item picker does not apply to: the words shown in its place
 local NOT_PICKED = {size = "This page counts whole full scans (they are not split per item): the item picker does not " ..
@@ -134,6 +138,28 @@ local SHORT_TIP = "Ticked (the default): in the Trends lists an \"of ... Wrath\"
 	"ends that way). Sorting by the Item column then goes by what is shown, so the items of one bonus stand together." ..
 	"\nUnticked: full names."
 
+local SLOW_TIP = "Ticked (the default): items that hardly trade are left out of the Market index, Item groups and What " ..
+	"changed - junk nobody buys, or a pricey item that sits there.\n" ..
+	"Gold traded a day = the item's usual price x how many sell a day. How many sell a day comes from your full scans: " ..
+	"when two full scans of one session are under 4 hours apart, XNAH sees which auctions were bought; otherwise it counts " ..
+	"the units that went away from one full scan to the next over the last 7 days (sold, but also run out or taken " ..
+	"down - so it counts on the high side). Your own sales count too.\n" ..
+	"An item is left out only when XNAH is sure: even one more sale than it saw would keep it under the limit. Items " ..
+	"without enough to go on stay in (new items, items seen in too few full scans - a day of them is needed - or with no " ..
+	"usual price yet).\nType the limit in the box (whole gold) and press Enter. Your tracked items on What changed are " ..
+	"always all shown."
+local NOTE_X = 350 -- the note of the second row starts here (right-aligned up to the right edge)
+-- the note: what the pages show ("Showing only: Armor: Cloth - left out: grey items and white gear, trash greens, items
+-- under 10g traded a day"), or "Showing every item" when nothing filters
+function UI.TrendsNoteText()
+	local picked, left = X.TrendsShowing()
+	local parts = {}
+	if picked ~= "" then parts[1] = GOLD .. "Showing only:|r " .. picked end
+	if #left > 0 then parts[#parts + 1] = GREY .. (picked ~= "" and "left out: " or "Left out: ") .. table.concat(left, ", ") .. "|r" end
+	if #parts == 0 then return GREY .. "Showing every item|r" end
+	return table.concat(parts, GREY .. "  -  |r")
+end
+
 local function buildPicker(p)
 	local b = {}
 	p.picker = b
@@ -189,15 +215,49 @@ local function buildPicker(p)
 		pickerRefresh(p)
 	end)
 	K.Tooltip(b.clear, "Clear", "Back to every item (all categories, every level).")
+	-- the second row (after v0.18.0, Xn): "Filter out slow items: under [10] gold traded a day" and the note of what the
+	-- pages show (the filter parts that are on and the picker)
+	b.slow = K.Check(p, "Filter out slow items: under", function(on)
+		X.TrendsSetSlow(on)
+		pickerRefresh(p)
+	end)
+	b.slow:SetPoint("TOPLEFT", 0, ROW2_Y + 1)
+	K.Tooltip(b.slow, "Filter out slow items", SLOW_TIP)
+	local function applySlow()
+		local v = tonumber(b.slowGold:GetText() or "")
+		if v and v >= 1 then X.TrendsSetSlowGold(v) end
+		pickerRefresh(p)
+	end
+	b.slowGold = K.Edit(p, 40, applySlow)
+	b.slowGold:SetPoint("LEFT", b.slow.label, "RIGHT", 8, 0)
+	if b.slowGold.SetNumeric then b.slowGold:SetNumeric(true) end
+	b.slowGold:SetMaxLetters(#tostring(X.TrendsSlowMax))
+	b.slowGold:SetScript("OnEditFocusLost", applySlow)
+	b.slowGold:SetScript("OnTextChanged", function(_, user)
+		if user then X.Debounce("trends slow gold", 1.5, applySlow) end
+	end)
+	K.Tooltip(b.slowGold, "Filter out slow items", SLOW_TIP)
+	b.slowAfter = K.Label(p, "gold traded a day", "GameFontHighlightSmall")
+	b.slowAfter:SetPoint("LEFT", b.slowGold, "RIGHT", 4, 0)
 	b.note = K.Label(p, "", "GameFontDisableSmall", "RIGHT")
-	b.note:SetPoint("TOPRIGHT", 0, BAR_Y - 4)
-	b.note:SetWidth(UI.W - 905)
+	b.note:SetPoint("TOPRIGHT", 0, ROW2_Y - 4)
+	b.note:SetWidth(UI.W - NOTE_X)
 	b.note:SetWordWrap(false)
+	-- (the note may be cut: its hover says it all)
+	b.noteHot = CreateFrame("Frame", nil, p)
+	b.noteHot:SetAllPoints(b.note)
+	b.noteHot:EnableMouse(true)
+	K.Tooltip(b.noteHot, "What the pages show", function()
+		local text = X.TrendsFilterNote("\n")
+		if text == "" then return "Every item: no filter is on and the item picker picks nothing." end
+		return text:sub(2) .. "\nYour tracked items on What changed are always all shown."
+	end)
 	b.off = K.Label(p, "", "GameFontDisableSmall")
 	b.off:SetPoint("TOPLEFT", 0, BAR_Y - 4)
 	b.off:SetWidth(UI.W)
 	b.off:SetWordWrap(false)
-	b.controls = {b.label, b.cat, b.lvlLabel, b.from, b.dash, b.to, b.noLevel, b.clear, b.greens, b.short, b.note}
+	b.controls = {b.label, b.cat, b.lvlLabel, b.from, b.dash, b.to, b.noLevel, b.clear, b.greens, b.short, b.slow, b.slowGold,
+		b.slowAfter, b.note, b.noteHot}
 end
 
 -- shows the picker as the settings say (pageKey: the page shown; some pages do not use the picker)
@@ -222,8 +282,11 @@ pickerRefresh = function(p, pageKey)
 	b.clear:SetShown(P.on)
 	b.greens:SetChecked(X.S().trendsTrashGreens ~= false)
 	b.short:SetChecked(X.TrendsShortOn())
-	local text = X.TrendsPickerText()
-	b.note:SetText(text ~= "" and (GOLD .. "Showing only:|r " .. text) or (GREY .. "Showing every item|r"))
+	local slowOn = X.S().trendsSlow ~= false
+	b.slow:SetChecked(slowOn)
+	if not b.slowGold:HasFocus() then b.slowGold:SetText(tostring(X.TrendsSlowGold())) end
+	b.slowAfter:SetText((slowOn and "" or GREY) .. "gold traded a day" .. (slowOn and "" or "|r"))
+	b.note:SetText(UI.TrendsNoteText())
 end
 UI.TrendsPickerRefresh = pickerRefresh
 

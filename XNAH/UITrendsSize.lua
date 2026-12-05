@@ -136,9 +136,9 @@ local function build(page, w, h)
 	page.note:SetPoint("TOPRIGHT", 0, -57)
 	page.note:SetWidth(w - page.ranges.right - 10)
 	page.note:SetWordWrap(false)
-	page.graph = K.Graph(page, w, 272)
+	page.graph = K.Graph(page, w, 250) -- (272 before the picker bar got its second row)
 	page.graph:SetPoint("TOPLEFT", 0, -78)
-	local cy = -360
+	local cy = -338
 	local dayW = 340
 	page.days = barChart(page, 0, cy, dayW, 7, "How full by weekday",
 		"How many auctions are up on each weekday, against the days around it (server time). Green = fuller than usual, " ..

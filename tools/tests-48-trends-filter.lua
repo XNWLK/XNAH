@@ -98,6 +98,7 @@ T.scene("trends filter 48: the rule, item by item", function()
 	-- both settings off: everything kept (the rule itself still says why)
 	X.S().trendsFilter = false
 	X.S().trendsTrashGreens = false
+	X.S().trendsSlow = false -- (the slow items, after v0.18.0: tests-57)
 	T.ok("off", not X.TrendsFilterOn())
 	T.ok("off: a grey item kept", X.TrendsKeep("95001"))
 	T.ok("off: white gear kept", X.TrendsKeep("95002"))
@@ -137,6 +138,7 @@ T.scene("trends filter 48: the index, the groups and what changed", function()
 	-- both settings off: every item
 	X.S().trendsFilter = false
 	X.S().trendsTrashGreens = false
+	X.S().trendsSlow = false -- (the slow items, after v0.18.0: tests-57)
 	res = X.TrendsRun({periods = {7}, groups = true})
 	T.check("off: basket = every item", res.index[7].basket, KEPT + LEFT)
 	T.check("off: nothing left out", res.left, 0)

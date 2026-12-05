@@ -19,6 +19,8 @@
 --   setting trendsFilter (Settings, "Trends: leave out grey items and white gear"): grey items; white weapons and armour.
 --   setting trendsTrashGreens (tick box "Filter out trash greens" in the picker row, after v0.17.0, Xn): green weapons
 --   and armour except the "of ... Wrath" and "of ... Protection" ones (of Shadow Wrath, of Fire Protection ...).
+--   setting trendsSlow (tick box "Filter out slow items" in the picker bar's second row, after v0.18.0, Xn): items sure
+--   to trade under trendsSlowGold (default 10) gold a day - usual price x sells a day (X.TrendsTrade, "slow items" below).
 --   Left out of every Trends page that works per item (Market index, Item groups, What changed). Everything else stays:
 --   white and green trade goods, cloth, herbs, potions, recipes, blue and better. (The Auction house size page counts
 --   whole full scans, which cannot be split per item.)
@@ -66,15 +68,19 @@
 --   X.TrendsKeep(key, it) -> true when the Trends pages use the item (always with both filter settings off)
 --   X.TrendsFilterOn() -> false or {basic, greens}; X.TrendsFilterChanged() (a setting changed: the pages are worked out
 --   again); X.TrendsSetTrashGreens(on), X.TrendsSetShortNames(on), X.TrendsShortOn() (the picker row's tick boxes)
---   X.TrendsLeftText(left, leftBy) -> "12 grey items and white gear left out, 34 trash greens left out" or ""
+--   X.TrendsLeftText(left, leftBy) -> "12 grey items and white gear left out, 34 trash greens left out, 5 slow items left
+--   out" or ""; X.TrendsShowing() -> picked text, {filter parts on} (the picker bar's note)
+--   Slow items: X.TrendsTrade(key, it) -> nil or {gold, high, rate, usual, how, days / hours, units, own};
+--   X.TrendsSlow(key, it, limit) -> true or nil; X.TrendsSlowGold(); X.TrendsSetSlow(on), X.TrendsSetSlowGold(gold)
 --   X.TrendsItemName(key) -> shown, full, cut, quality; X.TrendsItemSort(key) (the Item columns of the Trends lists)
 --   X.TrendsFilterNote(sep) -> sep .. the filter's (and the picker's) sentence for hovers, or "" with both off
 --   results: B.result.left / C.left = items left out by the filter, .leftBy = {[why] = items}; .outside = items outside
 --     the item picker
 --   The picker: X.TrendsPicker() -> {on, cat, c, s, lvl, from, to, noLevel} (the settings, read once per pass);
---   X.TrendsSkip(key, it, P, filterOn) -> nil (used) or "picker" / "filter", why; X.TrendsPickOut(key, it) -> nil or
---   "category" / "level" / "no level" (the picker alone); X.TrendsLevelOf(id) -> required level (0 = none) or nil (not
---   loaded yet); X.TrendsSetPicker({cat, from, to, noLevel}) (changes = the pages redo); X.TrendsCatName(cat);
+--   X.TrendsSkip(key, it, P, filterOn) -> nil (used) or "picker" / "filter", why (filter: X.TrendsLeaveOut's word, or
+--   "slow", checked last); X.TrendsPickOut(key, it) -> nil or "category" / "level" / "no level" (the picker alone);
+--   X.TrendsLevelOf(id) -> required level (0 = none) or nil (not loaded yet); X.TrendsSetPicker({cat, from, to,
+--   noLevel}) (changes = the pages redo); X.TrendsCatName(cat);
 --   X.TrendsCategories() -> {{cat, name, n, subs = {{cat, name, n}}}} of the items known; X.TrendsPickerText() ->
 --   "Armor: Cloth, level 40-60" or ""; X.TrendsOutsideText(outside) -> "showing only ... (N other items not shown)"
 local ADDON, X = ...
@@ -97,6 +103,10 @@ function X.TrendsFilterNote(sep)
 	local S = X.S()
 	if S.trendsFilter ~= false then out = (sep or "\n") .. FILTER_NOTE end
 	if S.trendsTrashGreens ~= false then out = out .. (sep or "\n") .. GREENS_NOTE end
+	if S.trendsSlow ~= false then
+		out = out .. (sep or "\n") .. "Slow items are left out: under " .. X.Num(X.TrendsSlowGold()) .. "g traded a day " ..
+			"(usual price x sells a day; tick box \"Filter out slow items\" above the page)."
+	end
 	local picked = X.TrendsPickerText and X.TrendsPickerText() or ""
 	if picked ~= "" then
 		out = out .. (sep or "\n") .. "The item picker above the page counts only: " .. picked .. "."
@@ -409,8 +419,9 @@ local asked = {}    -- [item ID] = the game was asked to load it (once a session
 function X.TrendsFilterOn()
 	local S = X.S()
 	local basic, greens = S.trendsFilter ~= false, S.trendsTrashGreens ~= false
-	if not basic and not greens then return false end
-	return {basic = basic, greens = greens}
+	local slow = S.trendsSlow ~= false and X.TrendsSlowGold() * 10000 or false
+	if not basic and not greens and not slow then return false end
+	return {basic = basic, greens = greens, slow = slow}
 end
 -- does the filter part that is on leave out an item X.TrendsLeaveOut gave this why for?
 local function filterWants(filterOn, why)
@@ -418,6 +429,120 @@ local function filterWants(filterOn, why)
 	if why == "green gear" then return filterOn.greens end
 	return filterOn.basic
 end
+
+-- [[ slow items ]] (after v0.18.0, Xn: "a smart filter built in to get rid of stuff like forest mushroom cap or grim
+-- guzzler boar ... maybe based on actual items sold"; he picked "Gold traded a day"). Settings trendsSlow (tick box
+-- "Filter out slow items" in the second row of the picker bar, on by default) and trendsSlowGold (the limit in gold,
+-- default 10). Gold traded a day = the item's usual price (X.Usual: 30-day average, else 7-day, else 3-day) x how many
+-- sell a day. How many sell a day, the best number XNAH has:
+--   1. the sales speed (Speed.lua: two full scans of one session under 4 hours apart; auctions with a long time left
+--      that are gone were bought) once it watched the item for at least SLOW_WATCH minutes in all;
+--   2. else the full scans of the last 7 days (the scan points kept in the item's history): the units listed that went
+--      away from one full scan to the next (pairs of scans at most SLOW_PAIR apart), per day of those pairs. That counts
+--      auctions that ran out or were taken down too - on the high side; needs at least SLOW_COVER of such pairs.
+--   Your own sales (the ledger's units a day) count when they are more.
+-- An item is left out only when XNAH is SURE it is slow: even one more unit sold than it saw keeps it under the limit
+-- (so a pricey item seen for a short time stays in). Not enough data (a new item, too few full scans, no usual price):
+-- kept. Worked out inside the sliced Trends jobs (X.TrendsSkip, last of the checks) and kept per item record until the
+-- next day, a new price of the item or a new full scan; the limit is applied each time (a new limit only redoes the
+-- pages). Your tracked items on What changed are never filtered.
+X.Default("trendsSlow", true)    -- items trading under the limit left out (tick box "Filter out slow items")
+X.Default("trendsSlowGold", 10)  -- the limit: gold traded a day
+local SLOW_WATCH = 12 * 60       -- minutes of sales-speed watching before its number is used
+local SLOW_PAIR = 48 * 3600      -- two full scans further apart are not compared
+local SLOW_COVER = 86400         -- seconds of compared full scans needed (one day)
+local SLOW_MAX = 9999            -- the biggest limit the box takes
+function X.TrendsSlowGold()
+	local v = tonumber(X.S().trendsSlowGold)
+	if not v or v < 1 then return 10 end
+	return math.min(SLOW_MAX, math.floor(v))
+end
+X.TrendsSlowMax = SLOW_MAX
+-- the minutes of the full scans of this realm (a set), kept until a full scan is added
+local fullSet = {stamp = nil, set = {}}
+local function fullScans()
+	local all = X.Realm().scans or {}
+	local last = all[#all]
+	local stamp = tostring(all) .. ":" .. #all .. ":" .. tostring(last and last.t)
+	if fullSet.stamp ~= stamp then
+		local set = {}
+		for _, sc in ipairs(all) do
+			if sc.kind == "full" and sc.t then set[math.floor(sc.t / 60)] = true end
+		end
+		fullSet.stamp, fullSet.set = stamp, set
+	end
+	return fullSet.set, fullSet.stamp
+end
+-- units that went away between consecutive full scans: rate a day, the rate with one more unit, days compared, units
+local function scanDrops(it, set)
+	local pts = X.UnpackPoints(it.h)
+	local prevT, prevQ
+	local drops, cover = 0, 0
+	for _, p in ipairs(pts) do
+		if set[p[1]] then
+			local t, q = p[1] * 60, p[4] or 0
+			if prevT then
+				local gap = t - prevT
+				if gap > 0 and gap <= SLOW_PAIR then
+					cover = cover + gap
+					if prevQ > q then drops = drops + (prevQ - q) end
+				end
+			end
+			prevT, prevQ = t, q
+		end
+	end
+	if cover < SLOW_COVER then return nil end
+	local days = cover / DAY
+	return drops / days, (drops + 1) / days, days, drops
+end
+local slowCache = setmetatable({}, {__mode = "k"}) -- [item record] = {stamp, info}
+-- X.TrendsTrade(key, it) -> nil (not enough data to tell) or {gold = usual x sells a day (copper), high = the same with one
+-- more unit sold (what the filter goes by), rate (units a day), usual, how = "speed" / "scans", days or hours, units,
+-- own (your sales a day, when more)}
+function X.TrendsTrade(key, it)
+	it = it or X.Items()[key]
+	if not it then return nil end
+	local set, fstamp = fullScans()
+	local stamp = X.Day() .. ":" .. tostring(it.cur and it.cur.t) .. ":" .. fstamp
+	local c = slowCache[it]
+	if c and c.stamp == stamp then return c.info or nil end
+	local info
+	local units, minutes = nil, nil
+	if X.SpeedTotals then units, minutes = X.SpeedTotals(key) end
+	local rate, high
+	if units and minutes and minutes >= SLOW_WATCH then
+		rate, high = units / minutes * 1440, (units + 1) / minutes * 1440
+		info = {how = "speed", hours = minutes / 60, units = units}
+	elseif it.h and it.h ~= "" then
+		local r, h, days, drops = scanDrops(it, set)
+		if r then
+			rate, high = r, h
+			info = {how = "scans", days = days, units = drops}
+		end
+	end
+	if info then
+		local st = X.Stats(it)
+		local usual = st and (st.avg30 or st.avg7 or st.avg3)
+		if not usual or usual <= 0 then
+			info = nil
+		else
+			local li = X.LedgerItem and X.Try(X.LedgerItem, key)
+			local own = type(li) == "table" and li.soldPerDay or nil
+			if own and own > rate then info.own = own rate = own end
+			if own and own > high then high = own end
+			info.rate, info.usual, info.gold, info.high = rate, usual, rate * usual, high * usual
+		end
+	end
+	slowCache[it] = {stamp = stamp, info = info or false}
+	return info
+end
+-- is the item slow: sure to trade under `limit` copper a day? (nil = not slow, or not enough data to tell)
+function X.TrendsSlow(key, it, limit)
+	local info = X.TrendsTrade(key, it)
+	if not info then return nil end
+	return info.high < limit or nil
+end
+function X.TrendsSlowForget() for k in pairs(slowCache) do slowCache[k] = nil end fullSet.stamp = nil end
 -- a green "of ... Wrath" / "of ... Protection" item: since those bonuses have a record of their own ("id:family", and
 -- every other bonus is in the plain record: X.KeyFromLink, Data.lua), by the key's family number alone (X.SplitBonus)
 local function wrathOrProtection(key, it)
@@ -526,7 +651,7 @@ local function lvlOut(key, it, P)
 	return lvlWhy(lv, P)
 end
 -- the one check of an item for the Trends pages that work per item: nil = used; "picker", why = outside the item picker;
--- "filter", why = left out by the smart filter (why = X.TrendsLeaveOut's word)
+-- "filter", why = left out by the smart filter (why = X.TrendsLeaveOut's word, or "slow": the slow items, checked last)
 function X.TrendsSkip(key, it, P, filterOn)
 	if P.cat and catOut(key, P) then return "picker", "category" end
 	if filterOn then
@@ -536,6 +661,10 @@ function X.TrendsSkip(key, it, P, filterOn)
 	if P.lvl then
 		local why = lvlOut(key, it, P)
 		if why then return "picker", why end
+	end
+	-- (last: the costliest check, cached per item for the day)
+	if type(filterOn) == "table" and filterOn.slow and X.TrendsSlow(key, it or X.Items()[key], filterOn.slow) then
+		return "filter", "slow"
 	end
 	return nil
 end
@@ -681,11 +810,40 @@ function X.TrendsLeftText(left, leftBy)
 	if not left or left <= 0 or not X.TrendsFilterOn() then return "" end
 	if type(leftBy) ~= "table" then return X.Num(left) .. " items left out by the filters" end
 	local greens = leftBy["green gear"] or 0
-	local basic = left - greens
+	local slow = leftBy.slow or 0
+	local basic = left - greens - slow
 	local parts = {}
 	if basic > 0 then parts[#parts + 1] = X.Num(basic) .. " grey items and white gear left out" end
 	if greens > 0 then parts[#parts + 1] = X.Num(greens) .. " trash greens left out" end
+	if slow > 0 then parts[#parts + 1] = X.Num(slow) .. " slow items left out" end
 	return table.concat(parts, ", ")
+end
+-- the note at the right of the picker bar: what is shown -> picked ("Armor: Cloth, level 40-60" or ""), left
+-- ({"grey items and white gear", "trash greens", "items under 10g traded a day"}: the filter parts that are on)
+function X.TrendsShowing()
+	local S = X.S()
+	local left = {}
+	if S.trendsFilter ~= false then left[#left + 1] = "grey items and white gear" end
+	if S.trendsTrashGreens ~= false then left[#left + 1] = "trash greens" end
+	if S.trendsSlow ~= false then left[#left + 1] = "items under " .. X.Num(X.TrendsSlowGold()) .. "g traded a day" end
+	return X.TrendsPickerText(), left
+end
+-- "Filter out slow items" and its limit (the picker bar's second row): the pages are worked out again; true = changed
+function X.TrendsSetSlow(on)
+	on = on and true or false
+	if (X.S().trendsSlow ~= false) == on then return false end
+	X.S().trendsSlow = on
+	X.TrendsFilterChanged()
+	return true
+end
+function X.TrendsSetSlowGold(v)
+	v = math.floor(tonumber(v) or 0)
+	if v < 1 then return false end
+	v = math.min(SLOW_MAX, v)
+	if X.TrendsSlowGold() == v and X.S().trendsSlowGold == v then return false end
+	X.S().trendsSlowGold = v
+	if X.S().trendsSlow ~= false then X.TrendsFilterChanged() end
+	return true
 end
 -- [[ the two tick boxes of the picker row ]] (UITrends.lua) "Filter out trash greens": the pages are worked out again;
 -- "Shorten names": only the lists are drawn again. Both -> true when the setting changed.
@@ -801,6 +959,7 @@ end
 function X.TrendsForget()
 	for k in pairs(main) do main[k] = nil end
 	X.TrendsChangesForget()
+	X.TrendsSlowForget()
 end
 
 -- the last history point at or before `from` and not before `oldest` (seconds): {t, min, mkt, qty} or nil - the same
