@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.19.0
+
+The Trends pages can now leave out items that hardly trade: junk nobody buys, or a pricey item that just sits there.
+
+- New tick box "Filter out slow items: under [10] gold traded a day", in a second row under the item picker, on at
+  first. Gold traded a day = the item's usual price x how many sell a day, from your full scans (and your own sales).
+- An item is left out only when XNAH is sure it is slow; new items and items seen in too few full scans stay in.
+- Market index, Item groups and What changed leave slow items out and say how many; Your tracked items always shows
+  everything.
+- The note on the right of the picker now says what is actually left out (it said "Showing every item" even while a
+  tick box was filtering).
+- The Trends pages are a little shorter to make room for the second row.
+- A /reload is enough (no new file).
+
 ## v0.18.0
 
 Two new tick boxes above the Trends pages: leave the trash greens out, and see Wrath and Protection items by their bonus alone.
