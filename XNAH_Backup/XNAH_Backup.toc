@@ -2,7 +2,7 @@
 ## Title: XNAH Backup
 ## Notes: Part of XNAH: holds the file of Save data / Load data (XNAH_Backup.lua). Loaded only when you press Save data or Load data in XNAH. Keep it ticked.
 ## Author: Xn
-## Version: 0.17.0
+## Version: 0.18.0
 ## Dependencies: XNAH
 ## LoadOnDemand: 1
 ## SavedVariables: XNAHBackupDB

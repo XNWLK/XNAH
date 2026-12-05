@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.18.0
+
+Two new tick boxes above the Trends pages: leave the trash greens out, and see Wrath and Protection items by their bonus alone.
+
+- Trends: new tick box "Filter out trash greens" (on at first). On, green weapons and armour are left out except "of
+  ... Wrath" and "of ... Protection" items. Off, every green item counts again. Green trade goods and recipes always
+  stay in; Your tracked items is never filtered.
+- The Settings tick box is now "Trends: leave out grey items and white gear"; the green part moved to the new box. If
+  you had the old filter off, the greens stay in.
+- Trends: new tick box "Shorten names" (on at first). Wrath and Protection items show as "... of Shadow Wrath" in
+  What changed (its three lists and Your tracked items) and the Item groups movers. Hover a row for the full name;
+  copied lists keep full names. Items without such a bonus keep their whole name.
+- Sorting by item name keeps the items of one bonus together.
+- The "left out" lines name each part, e.g. "2 grey items and white gear left out, 5 trash greens left out".
+- A /reload is enough (no new file).
+
 ## v0.17.0
 
 Trends can show only the items of one category and level range, What changed gets a wide table of your tracked items, XNAH's lines on item tooltips wait until you hold Alt, and Save data / Load data work by parts.
