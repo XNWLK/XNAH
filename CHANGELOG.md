@@ -1,5 +1,55 @@
 # Changelog
 
+## v0.17.0
+
+Trends can show only the items of one category and level range, What changed gets a wide table of your tracked items, XNAH's lines on item tooltips wait until you hold Alt, and Save data / Load data work by parts.
+
+Trends:
+
+- New row above the Trends pages to pick which items count: "Items:" with "All categories", a class (with how many
+  items) or one of its types, and "Required level" from / to, like the auction house's own level filter.
+- "Include items with no level" is on at first, so cloth, herbs, ore and other items without a required level stay
+  in. Clear goes back to every item. A note on the right says what is shown.
+- The Market index, Item groups and What changed follow the picker, together with the smart filter, and say how many
+  items it left out. The Auction house size page counts whole scans, so the picker does not apply there.
+- The picker is remembered.
+
+What changed:
+
+- The Flooded, New on the auction house and Back on the auction house lists are gone.
+- New wide table "Your tracked items" under the other lists: price now, usual price, vs usual %, the change in the
+  period picked and over 7 and 30 days, the 7-day line, listed now and usually listed, sells a day and your profit.
+- It is in your own order until you sort by a column; the "Your order" button goes back. It always shows every
+  tracked item (the picker and the smart filter don't apply). A click shows the item in XNAH and searches it in the
+  auction house.
+
+Item tooltips:
+
+- XNAH's lines on item tooltips now show only while you hold Alt. Pressing or letting go of Alt while a tooltip is up
+  updates it.
+- New setting in Settings, Item tooltips: "Item tooltips: show XNAH's lines" - Only while Alt is held (at first),
+  Always or Never.
+- Alt-click to show an item in XNAH now takes the left button only, so Alt + right-click stays the game's.
+
+Save data / Load data by parts:
+
+- The Your data window's Back up part has a tick box for each part, with its size: prices and price history, tracked
+  items and lists, your sales and buys, characters and gold, recipes and vendor prices, notes on graphs, settings.
+  The ticks are remembered.
+- Save data puts only the ticked parts into a file of its own, XNAH_Backup.lua, next to XNAH.lua. Your data is never
+  changed by it.
+- Load data now works in the game: put a XNAH_Backup.lua you got into your SavedVariables folder with the game
+  closed, start the game, then Load data and Open the file. It shows who saved it, when, with which version and what
+  it holds.
+- Each part you tick replaces yours; everything else stays. Parts kept per realm are loaded only for the realms in
+  the file. The file stays where it is.
+- A whole XNAH.lua (from Save data of 0.15 or 0.16) can still be put in place by hand as before.
+
+Install:
+
+- The zip now holds two folders, XNAH and XNAH_Backup (a tiny helper that is only loaded when you use Save data or
+  Load data). Install both, then restart the game fully: a /reload doesn't see a new folder.
+
 ## v0.16.0
 
 Find an item anywhere in XNAH and the auction house finds it too: a click on an item in XNAH's lists now also searches it in the game's auction house, and every item page has a Search AH button.
