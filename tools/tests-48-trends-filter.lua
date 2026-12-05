@@ -3,7 +3,8 @@
 -- like kept), green weapons and armour left out except "of ... Wrath" / "of ... Protection" items (by the end of the
 -- name, else - no bonus in the name - by Forever's bonus number; no bonus at all = left out), green trade goods and
 -- recipes kept, blue kept;
--- the setting off; the Settings tick box throws away what was worked out; an item whose quality the game has not
+-- the settings off (after v0.17.0 the green part is its own setting, trendsTrashGreens: tests-56); the Settings tick box
+-- (grey items and white gear) throws away what was worked out; an item whose quality the game has not
 -- given yet is kept, asked for, and the pages are worked out again once its quality comes in different.
 
 local DAY = 86400
@@ -94,8 +95,9 @@ T.scene("trends filter 48: the rule, item by item", function()
 	T.ok("a Wrath number: kept whatever the name says", X.TrendsWrathOrProtection("95023:14340", X.Items()["95023:14340"]))
 	T.ok("no name yet: by the number", X.TrendsWrathOrProtection("95011:14340", {id = 95011}))
 	T.ok("an item the game does not know: kept", X.TrendsLeaveOut("123456", {id = 123456}) == nil)
-	-- the setting off: everything kept (the rule itself still says why)
+	-- both settings off: everything kept (the rule itself still says why)
 	X.S().trendsFilter = false
+	X.S().trendsTrashGreens = false
 	T.ok("off", not X.TrendsFilterOn())
 	T.ok("off: a grey item kept", X.TrendsKeep("95001"))
 	T.ok("off: white gear kept", X.TrendsKeep("95002"))
@@ -120,7 +122,7 @@ T.scene("trends filter 48: the index, the groups and what changed", function()
 	T.check("groups: no Weapons group (the white sword was the only one)", res.groups.Weapons, nil)
 	T.check("groups: Armor = the blue helm and the 4 Wrath / Protection items", res.groups.Armor.items, 5)
 	T.check("groups: no Miscellaneous (the grey)", res.groups.Miscellaneous, nil)
-	T.check("left-out text", X.TrendsLeftText(res.left), "7 grey items and white / green gear left out")
+	T.check("left-out text", X.TrendsLeftText(res.left, res.leftBy), "3 grey items and white gear left out, 4 trash greens left out")
 	-- what changed: the items left out are in no list
 	local C = X.TrendsChangesRun(X.Now() - 2 * DAY)
 	T.check("what changed: left out", C.left, LEFT)
@@ -132,8 +134,9 @@ T.scene("trends filter 48: the index, the groups and what changed", function()
 	T.ok("what changed: no grey riser", not risers["95001"])
 	T.ok("what changed: no green of the Bandit riser", not risers["95010:14330"])
 	T.ok("what changed: Shadow Wrath rose", risers["95010:14340"] == true)
-	-- the setting off: every item
+	-- both settings off: every item
 	X.S().trendsFilter = false
+	X.S().trendsTrashGreens = false
 	res = X.TrendsRun({periods = {7}, groups = true})
 	T.check("off: basket = every item", res.index[7].basket, KEPT + LEFT)
 	T.check("off: nothing left out", res.left, 0)
@@ -151,10 +154,11 @@ T.scene("trends filter 48: the Settings tick box works the pages out again", fun
 	local panel = X.UI.tabs.trends.panel
 	local ip = panel.pages.index
 	T.check("index: basket", res and res.index[7].basket, KEPT)
-	T.ok("index: the foot line tells what was left out", has(W.plain(ip.foot.text), "7 grey items and white / green gear left out"),
+	T.ok("index: the foot line tells what was left out", has(W.plain(ip.foot.text), "3 grey items and white gear left out, 4 trash greens left out"),
 		ip.foot.text)
 	W.hover(ip.tiles[5]) local tip = W.tipText() W.unhover(ip.tiles[5])
-	T.ok("index: the basket tile's hover tells", has(tip, "except \"of ... Wrath\" and \"of ... Protection\" items) are left out"), tip)
+	T.ok("index: the basket tile's hover tells", has(tip, "Grey items and white weapons and armour are left out") and
+		has(tip, "except \"of ... Wrath\" and \"of ... Protection\" items (tick box"), tip)
 	W.hover(ip.tiles[1]) tip = W.tipText() W.unhover(ip.tiles[1])
 	T.ok("index: the index tile's hover tells", has(tip, "are left out"), tip)
 	local n0 = builds.n
@@ -166,13 +170,13 @@ T.scene("trends filter 48: the Settings tick box works the pages out again", fun
 	-- Settings: the tick box
 	X.UI.Open("scan")
 	W.advance(0.3)
-	local box = W.findButton("Trends: leave out grey items, white gear and green gear except Wrath and Protection",
-		X.UI.tabs.scan.panel)
+	local box = W.findButton("Trends: leave out grey items and white gear", X.UI.tabs.scan.panel)
 	T.ok("a tick box in Settings", box ~= nil)
 	if not box then return end
 	T.ok("ticked (on by default)", box:GetChecked() and true or false)
 	W.hover(box) tip = W.tipText() W.unhover(box)
-	T.ok("its hover says what stays", has(tip, "White and green trade goods, cloth, ore, herbs") and has(tip, "Off: every item counts"), tip)
+	T.ok("its hover says what stays", has(tip, "White and green trade goods, cloth, ore, herbs") and has(tip, "Off: grey items and white gear count too") and
+		has(tip, "Filter out trash greens"), tip)
 	box:Click()
 	W.advance(0.1)
 	T.check("off", X.S().trendsFilter, false)
@@ -181,20 +185,24 @@ T.scene("trends filter 48: the Settings tick box works the pages out again", fun
 	X.UI.Open("trends")
 	done, res = trendsDone(X)
 	T.ok("off: done", done)
-	T.check("off: basket = every item", res and res.index[7].basket, KEPT + LEFT)
-	T.check("off: nothing left out", res and res.left, 0)
-	T.ok("off: no left-out words on the foot line", not has(W.plain(ip.foot.text), "left out"), ip.foot.text)
+	-- (the trash greens tick box stays on: the 4 green gear items are still left out, tests-56)
+	T.check("off: basket = every item but the trash greens", res and res.index[7].basket, KEPT + 3)
+	T.check("off: only the trash greens left out", res and res.left, 4)
+	T.ok("off: the foot line names only the trash greens", has(W.plain(ip.foot.text), "4 trash greens left out") and
+		not has(W.plain(ip.foot.text), "grey items"), ip.foot.text)
 	W.hover(ip.tiles[5]) tip = W.tipText() W.unhover(ip.tiles[5])
-	T.ok("off: the hover says nothing is left out", not has(tip, "left out"), tip)
+	T.ok("off: the hover no longer names grey items", not has(tip, "Grey items") and has(tip, "Green weapons and armour are left out"), tip)
 	-- the groups page and what changed follow too
 	W.click("Item groups", panel)
 	W.advance(3)
 	local gp = panel.pages.groups
-	T.ok("groups (off): the foot line without left-out words", not has(W.plain(gp.foot.text), "left out"), gp.foot.text)
+	T.ok("groups (off): the foot line without left-out words", not has(W.plain(gp.foot.text), "grey items") and
+		has(W.plain(gp.foot.text), "4 trash greens left out"), gp.foot.text)
 	W.click("What changed", panel)
 	W.waitFor(function() local _, b = X.TrendsChanges("visit", X.Now() - DAY) return not b end, 30)
 	local cp = panel.pages.changes
-	T.ok("what changed (off): no left-out words", not has(W.plain(cp.since.text), "left out"), cp.since.text)
+	T.ok("what changed (off): no grey items words", not has(W.plain(cp.since.text), "grey items") and
+		has(W.plain(cp.since.text), "4 trash greens left out"), cp.since.text)
 	-- on again
 	X.UI.Open("scan")
 	W.advance(0.3)
@@ -205,12 +213,12 @@ T.scene("trends filter 48: the Settings tick box works the pages out again", fun
 	X.UI.Open("trends")
 	W.advance(0.3)
 	W.waitFor(function() local _, b = X.TrendsChanges("visit", X.Now() - DAY) return not b end, 30)
-	T.ok("what changed (on): the left-out count", has(W.plain(cp.since.text), "7 grey items and white / green gear left out"), cp.since.text)
+	T.ok("what changed (on): the left-out count", has(W.plain(cp.since.text), "3 grey items and white gear left out, 4 trash greens left out"), cp.since.text)
 	W.click("Item groups", panel)
 	done, res = trendsDone(X)
 	W.advance(0.5)
 	T.check("on again: basket", res and res.index[7].basket, KEPT)
-	T.ok("groups (on): the foot line tells", has(W.plain(gp.foot.text), "7 grey items and white / green gear left out"), gp.foot.text)
+	T.ok("groups (on): the foot line tells", has(W.plain(gp.foot.text), "3 grey items and white gear left out, 4 trash greens left out"), gp.foot.text)
 	local tips = 0
 	local b = gp.tbl.headerButtons and gp.tbl.headerButtons[2]
 	if b then W.hover(b) tip = W.tipText() W.unhover(b) tips = has(tip, "are left out") and 1 or 0 end

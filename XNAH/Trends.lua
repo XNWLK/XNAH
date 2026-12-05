@@ -15,11 +15,18 @@
 --   the item's typical price (X.CrazyPrice) is skipped; ratios are held between 0.2 and 5.
 --   When the history is younger than the period, the period starts at the oldest day XNAH has.
 --   Lines per item group (X.ItemGroup): the same, only for the items of that group (at least 3 items).
--- [[ the smart filter ]] (setting trendsFilter, on by default; X.TrendsLeaveOut is the one rule, every page uses it)
---   Left out of every Trends page that works per item (Market index, Item groups, What changed): grey items; white
---   weapons and armour; green weapons and armour except the "of ... Wrath" and "of ... Protection" ones (of Shadow
---   Wrath, of Fire Protection ...). Everything else stays: white and green trade goods, cloth, herbs, potions, recipes,
---   blue and better. (The Auction house size page counts whole full scans, which cannot be split per item.)
+-- [[ the smart filter ]] (X.TrendsLeaveOut is the one rule, every page uses it) in two parts, each on by default:
+--   setting trendsFilter (Settings, "Trends: leave out grey items and white gear"): grey items; white weapons and armour.
+--   setting trendsTrashGreens (tick box "Filter out trash greens" in the picker row, after v0.17.0, Xn): green weapons
+--   and armour except the "of ... Wrath" and "of ... Protection" ones (of Shadow Wrath, of Fire Protection ...).
+--   Left out of every Trends page that works per item (Market index, Item groups, What changed). Everything else stays:
+--   white and green trade goods, cloth, herbs, potions, recipes, blue and better. (The Auction house size page counts
+--   whole full scans, which cannot be split per item.)
+-- [[ shorter names ]] (setting trendsShortNames, tick box "Shorten names" in the picker row, after v0.17.0, Xn: "all i
+--   care about is 'X of shadow wrath'"): the item rows of the Trends lists show a Wrath / Protection item by its bonus
+--   alone, "... of Shadow Wrath" (X.TrendsItemName, X.BonusPart in Data.lua); the icon in front stays, the full name is
+--   on the row's hover. Everything else keeps its full name. Sorting by the Item column goes by the text shown (the
+--   items of one bonus together, by full name: X.TrendsItemSort).
 --   An item whose quality the game has not confirmed yet goes by the quality its link showed at the scan; with no
 --   quality at all it is kept (nothing is left out on a guess) and the game is asked for it. When such an item's quality
 --   comes in different, the pages are worked out again once (5 seconds after the last one came in, not for each item).
@@ -55,10 +62,12 @@
 --   X.TrendsChangesBuilder(from, now) / X.TrendsChangesRun(from, now, items) / X.TrendsChanges(kind, from) -> lists
 --     {risers, fallers, soldOut, from, first (oldest time seen), seen (items seen since from), tooYoung}
 --   X.TrendsSize(scans) -> the size of the auction house over time (from full scans) and a weekday / hour pattern
---   X.TrendsLeaveOut(key, it) -> nil (kept) or why: "grey", "white gear", "green gear" (the rule, setting not looked at)
---   X.TrendsKeep(key, it) -> true when the Trends pages use the item (always with the setting off)
---   X.TrendsFilterOn(); X.TrendsFilterChanged() (the setting changed: the pages are worked out again);
---   X.TrendsLeftText(left) -> "1,234 grey items and white / green gear left out" or ""
+--   X.TrendsLeaveOut(key, it) -> nil (kept) or why: "grey", "white gear", "green gear" (the rule, settings not looked at)
+--   X.TrendsKeep(key, it) -> true when the Trends pages use the item (always with both filter settings off)
+--   X.TrendsFilterOn() -> false or {basic, greens}; X.TrendsFilterChanged() (a setting changed: the pages are worked out
+--   again); X.TrendsSetTrashGreens(on), X.TrendsSetShortNames(on), X.TrendsShortOn() (the picker row's tick boxes)
+--   X.TrendsLeftText(left, leftBy) -> "12 grey items and white gear left out, 34 trash greens left out" or ""
+--   X.TrendsItemName(key) -> shown, full, cut, quality; X.TrendsItemSort(key) (the Item columns of the Trends lists)
 --   X.TrendsFilterNote(sep) -> sep .. the filter's (and the picker's) sentence for hovers, or "" with both off
 --   results: B.result.left / C.left = items left out by the filter, .leftBy = {[why] = items}; .outside = items outside
 --     the item picker
@@ -80,11 +89,14 @@ local CHANGE_MIN = 0.10 -- a riser / faller moved at least 10%
 X.TRENDS_PERIODS = {7, 30, 90, 365}
 -- the line hovers add while the smart filter is on (sep goes before it: "\n" or " "), and the item picker's while it
 -- picks something
-local FILTER_NOTE = "Grey items, white weapons and armour, and green weapons and armour (except \"of ... Wrath\" and " ..
-	"\"of ... Protection\" items) are left out (setting in Settings)."
+local FILTER_NOTE = "Grey items and white weapons and armour are left out (setting in Settings)."
+local GREENS_NOTE = "Green weapons and armour are left out except \"of ... Wrath\" and \"of ... Protection\" items " ..
+	"(tick box \"Filter out trash greens\" above the page)."
 function X.TrendsFilterNote(sep)
 	local out = ""
-	if X.S().trendsFilter ~= false then out = (sep or "\n") .. FILTER_NOTE end
+	local S = X.S()
+	if S.trendsFilter ~= false then out = (sep or "\n") .. FILTER_NOTE end
+	if S.trendsTrashGreens ~= false then out = out .. (sep or "\n") .. GREENS_NOTE end
 	local picked = X.TrendsPickerText and X.TrendsPickerText() or ""
 	if picked ~= "" then
 		out = out .. (sep or "\n") .. "The item picker above the page counts only: " .. picked .. "."
@@ -385,12 +397,27 @@ local version = 0
 X.On("XNAH_PRICES", function(kind) if kind ~= "names" then version = version + 1 end end)
 
 -- [[ the smart filter ]] (see the top of this file)
-X.Default("trendsFilter", true)
+X.Default("trendsFilter", true)      -- grey items and white gear left out (Settings)
+X.Default("trendsTrashGreens", true) -- green gear left out but Wrath / Protection (tick box "Filter out trash greens")
+X.Default("trendsShortNames", true)  -- Wrath / Protection items shown by their bonus alone (tick box "Shorten names")
 local GEAR = {[2] = true, [4] = true} -- the game's item classes Weapon (Enum.ItemClass.Weapon) and Armor
 local REDO_WAIT = 5 -- seconds after the last quality came in before the pages are worked out again
 local unsure = {}   -- [key] = the quality the filter went by (false = none) while the game had not confirmed it
 local asked = {}    -- [item ID] = the game was asked to load it (once a session)
-function X.TrendsFilterOn() return X.S().trendsFilter ~= false end
+-- which parts of the smart filter are on: false = none; else {basic = grey items and white gear, greens = trash greens}
+-- (X.TrendsSkip also takes true = both)
+function X.TrendsFilterOn()
+	local S = X.S()
+	local basic, greens = S.trendsFilter ~= false, S.trendsTrashGreens ~= false
+	if not basic and not greens then return false end
+	return {basic = basic, greens = greens}
+end
+-- does the filter part that is on leave out an item X.TrendsLeaveOut gave this why for?
+local function filterWants(filterOn, why)
+	if filterOn == true then return true end
+	if why == "green gear" then return filterOn.greens end
+	return filterOn.basic
+end
 -- a green "of ... Wrath" / "of ... Protection" item: since those bonuses have a record of their own ("id:family", and
 -- every other bonus is in the plain record: X.KeyFromLink, Data.lua), by the key's family number alone (X.SplitBonus)
 local function wrathOrProtection(key, it)
@@ -504,7 +531,7 @@ function X.TrendsSkip(key, it, P, filterOn)
 	if P.cat and catOut(key, P) then return "picker", "category" end
 	if filterOn then
 		local why = X.TrendsLeaveOut(key, it)
-		if why then return "filter", why end
+		if why and filterWants(filterOn, why) then return "filter", why end
 	end
 	if P.lvl then
 		local why = lvlOut(key, it, P)
@@ -648,9 +675,52 @@ X.On("XNAH_PRICES", function(kind)
 	end
 	if redo and X.TrendsFilterOn() then X.Debounce("trends filter", REDO_WAIT, X.TrendsFilterChanged) end
 end)
-function X.TrendsLeftText(left)
+-- left = items left out by the filter, leftBy = {[why] = items} (the result's): "12 grey items and white gear left out,
+-- 34 trash greens left out" (a part only when it left something out); "" when nothing was
+function X.TrendsLeftText(left, leftBy)
 	if not left or left <= 0 or not X.TrendsFilterOn() then return "" end
-	return X.Num(left) .. " grey items and white / green gear left out"
+	if type(leftBy) ~= "table" then return X.Num(left) .. " items left out by the filters" end
+	local greens = leftBy["green gear"] or 0
+	local basic = left - greens
+	local parts = {}
+	if basic > 0 then parts[#parts + 1] = X.Num(basic) .. " grey items and white gear left out" end
+	if greens > 0 then parts[#parts + 1] = X.Num(greens) .. " trash greens left out" end
+	return table.concat(parts, ", ")
+end
+-- [[ the two tick boxes of the picker row ]] (UITrends.lua) "Filter out trash greens": the pages are worked out again;
+-- "Shorten names": only the lists are drawn again. Both -> true when the setting changed.
+function X.TrendsSetTrashGreens(on)
+	on = on and true or false
+	if (X.S().trendsTrashGreens ~= false) == on then return false end
+	X.S().trendsTrashGreens = on
+	X.TrendsFilterChanged()
+	return true
+end
+function X.TrendsShortOn() return X.S().trendsShortNames ~= false end
+function X.TrendsSetShortNames(on)
+	on = on and true or false
+	if X.TrendsShortOn() == on then return false end
+	X.S().trendsShortNames = on
+	if X.UI and X.UI.current == "trends" and X.UI.Refresh then X.UI.Refresh(true) end
+	return true
+end
+-- the name an item row of a Trends list shows: shown, full name, cut (true when only the bonus is shown). With
+-- "Shorten names" on, a Wrath / Protection item shows "... of Shadow Wrath" (X.BonusPart); everything else its full name.
+local CUT = "... "
+function X.TrendsItemName(key)
+	local full, q = X.ItemName(key)
+	if X.TrendsShortOn() then
+		local part = X.BonusPart(key, full)
+		if part then return CUT .. part, full, true, q end
+	end
+	return full, full, false, q
+end
+-- what the Item column sorts by: the text shown without the dots (so the items of one bonus stand together, by their
+-- full names), lower case
+function X.TrendsItemSort(key)
+	local shown, full, cut = X.TrendsItemName(key)
+	if cut then return (shown:sub(#CUT + 1) .. " | " .. full):lower() end
+	return (full or tostring(key)):lower()
 end
 -- items per frame: at most PRE_SLICE in the first quick pass, at most `slice` (ADD_SLICE unless the job says) in the
 -- main one, and the main one also stops for the frame once BUDGET_MS milliseconds went by (a big auction house on a

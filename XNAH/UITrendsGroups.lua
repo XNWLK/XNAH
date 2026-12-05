@@ -42,7 +42,8 @@ local TIPS = {
 	"How the number of units listed changed against 7 days ago (items known then). Up = more for sale, down = fewer.",
 }
 local MOVER_TIPS = {
-	"The item. Click to see it on the Items view.",
+	"The item. Click to see it on the Items view. With \"Shorten names\" ticked above, an \"of ... Wrath\" / \"of ... " ..
+		"Protection\" item shows only its bonus: hover the row for the full name.",
 	"Its price (market value of the day) at the start: 30 days ago, or when XNAH first saw it in that time.",
 	"Its price now (the latest day).",
 	"How much its price changed since then.",
@@ -125,16 +126,15 @@ local function moverTable(page, y, h, title, tip)
 	hot:EnableMouse(true)
 	K.Tooltip(hot, title, tip)
 	local cols = {
-		{"Item", rw - 20 - 64 - 64 - 52, "LEFT", text = function(r) return UI.ItemCell(r.key) end,
-			sort = function(r) return (X.ItemName(r.key) or ""):lower() end, desc = false},
+		UI.TrendsItemColumn(rw - 20 - 64 - 64 - 52), -- ("Shorten names": UITrends.lua)
 		{"Then", 64, "RIGHT", text = function(r) return UI.MoneyCell(r.base) end, sort = function(r) return r.base end},
 		{"Now", 64, "RIGHT", text = function(r) return UI.MoneyCell(r.now) end, sort = function(r) return r.now end},
 		{"Change", 52, "RIGHT", text = function(r) return UI.TrendsPct((r.r - 1) * 100, 0) end, sort = function(r) return r.r end},
 	}
 	for i, c in ipairs(cols) do c.tip = MOVER_TIPS[i] end -- the hover line of each column title
-	local tbl = K.Table(page, rw, h, cols, function(row, button, rowFrame)
+	local tbl = UI.TrendsNamedTable(K.Table(page, rw, h, cols, function(row, button, rowFrame)
 		if button == "RightButton" then UI.ItemMenu(rowFrame, row.key) else UI.ShowItem(row.key) end
-	end)
+	end))
 	tbl:SetPoint("TOPLEFT", RX, y - 34)
 	-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch)
 	if UI.SearchClickAttach then UI.SearchClickAttach(tbl, {name = "Item groups movers list"}) end
@@ -214,7 +214,7 @@ refresh = function(page)
 	page.fallers:SetRows(down, "No item of this group fell in this time.")
 	local n = 0
 	for _, r in ipairs(rows) do if not r.top then n = n + 1 end end
-	local left = X.TrendsLeftText(res.left)
+	local left = X.TrendsLeftText(res.left, res.leftBy)
 	local picked = X.TrendsOutsideText(res.outside)
 	-- (the line is cut at the list's width: what the picker shows first)
 	page.foot:SetText((picked ~= "" and ("|cffffd100" .. picked:gsub("^s", "S") .. ".|r  ") or "") ..

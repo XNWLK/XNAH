@@ -9,8 +9,11 @@
 -- Under the page buttons: the item picker, one bar for every page that works per item (Market index, Item groups,
 -- What changed): a category of the game (item class, or class and type) and a required level range, with a tick box
 -- for items that have no level. Its rule is in Trends.lua (X.TrendsPicker / X.TrendsSkip); a change throws away what
--- the pages worked out (X.TrendsSetPicker). The Auction house size page counts whole full scans: there the bar only
--- says that the picker does not apply.
+-- the pages worked out (X.TrendsSetPicker). In the same row two tick boxes (after v0.17.0, Xn): "Filter out trash
+-- greens" (green gear but Wrath / Protection left out, setting trendsTrashGreens: the pages redo) and "Shorten names"
+-- (Wrath / Protection items shown as "... of Shadow Wrath" in the lists, setting trendsShortNames; UI.TrendsItemColumn /
+-- UI.TrendsItemCell / UI.TrendsNamedTable below). The Auction house size page counts whole full scans: there the bar
+-- only says that the picker does not apply.
 -- Read-only, like every view (no buttons that buy, post or cancel).
 local ADDON, X = ...
 local K, UI = X.K, X.UI
@@ -31,6 +34,33 @@ end
 UI.TRENDS_PAGES = PAGES
 
 -- the page shown last is kept in the setting trendsPage (its key; none at first)
+
+-- [[ item rows of the Trends lists ]] (What changed's lists and tracked items, the Item groups movers) - with "Shorten
+-- names" on, a Wrath / Protection item shows only its bonus ("... of Shadow Wrath", X.TrendsItemName); the full name is
+-- on the row's hover (UI.TrendsFullNameTip, set as the table's rowTip) and in "Copy this list as text".
+function UI.TrendsItemCell(key)
+	local shown, _, _, q = X.TrendsItemName(key)
+	local star = X.Watched(key) and (GOLD .. "*|r ") or ""
+	return star .. X.ItemIcon(X.KeyID(key), 14) .. " |cff" .. (X.QUALITY_HEX[q or 1] or "ffffff") .. shown .. "|r"
+end
+function UI.TrendsItemColumn(w)
+	return {"Item", w, "LEFT", text = function(r) return UI.TrendsItemCell(r.key) end,
+		sort = function(r) return X.TrendsItemSort(r.key) end, desc = false,
+		copy = function(r) return (X.ItemName(r.key)) end}
+end
+-- the row hover's extra line: the full name of a shortened item, unless the game's tooltip already shows it whole
+function UI.TrendsFullNameTip(row)
+	local _, full, cut, q = X.TrendsItemName(row.key)
+	if not cut then return nil end
+	local inTip = GameTooltip.GetItem and X.Plain((X.Try(GameTooltip.GetItem, GameTooltip)))
+	if inTip == full then return nil end
+	return "Full name: |cff" .. (X.QUALITY_HEX[q or 1] or "ffffff") .. full .. "|r"
+end
+-- a Trends list's table: the full name on its rows' hover
+function UI.TrendsNamedTable(tbl)
+	tbl.rowTip = UI.TrendsFullNameTip
+	return tbl
+end
 
 -- [[ the item picker ]]
 local function levelText(v) v = tonumber(v) or 0 return v > 0 and tostring(v) or "" end
@@ -93,18 +123,28 @@ local LEVEL_TIP = "Show only items whose required level (the level you need to u
 local NOLEVEL_TIP = "With a level range: keep items that need no level (cloth, herbs, ore, most reagents and recipes), " ..
 	"so a range like 50-60 still shows them. Untick it to see only items you need a level for (gear, potions ...). " ..
 	"Without a level range it changes nothing."
+local GREENS_TIP = "Ticked (the default): green weapons and armour are left out of the Market index, Item groups and " ..
+	"What changed - except green \"of ... Wrath\" and \"of ... Protection\" items (of Shadow Wrath, of Fire Protection " ..
+	"...), which stay in.\nUnticked: every green item counts again (plain green gear, and gear with any other bonus " ..
+	"like of the Bear).\nGreen trade goods, recipes and the like always stay in. Your tracked items on What changed are " ..
+	"always all shown. Grey items and white gear: setting in Settings."
+local SHORT_TIP = "Ticked (the default): in the Trends lists an \"of ... Wrath\" or \"of ... Protection\" item shows " ..
+	"only its bonus - \"... of Shadow Wrath\" instead of the whole name (the icon in front shows which item it is). Hover " ..
+	"a row for the full name. Items without such a bonus keep their whole name (Elixir of the Owl, gear whose own name " ..
+	"ends that way). Sorting by the Item column then goes by what is shown, so the items of one bonus stand together." ..
+	"\nUnticked: full names."
 
 local function buildPicker(p)
 	local b = {}
 	p.picker = b
 	b.label = K.Label(p, "Items:", "GameFontNormalSmall")
 	b.label:SetPoint("TOPLEFT", 0, BAR_Y - 4)
-	b.cat = K.Flat(p, 240, 20)
+	b.cat = K.Flat(p, 160, 20)
 	b.cat:SetPoint("TOPLEFT", 42, BAR_Y)
 	b.cat:SetScript("OnClick", function(self) catMenu(p, self) end)
 	K.Tooltip(b.cat, "Category", CAT_TIP)
 	b.lvlLabel = K.Label(p, "Required level", "GameFontNormalSmall")
-	b.lvlLabel:SetPoint("TOPLEFT", 298, BAR_Y - 4)
+	b.lvlLabel:SetPoint("TOPLEFT", 212, BAR_Y - 4)
 	local function box(x)
 		local e = K.Edit(p, 30, function() applyLevels(p) end)
 		e:SetPoint("TOPLEFT", x, BAR_Y)
@@ -117,18 +157,31 @@ local function buildPicker(p)
 		K.Tooltip(e, "Required level", LEVEL_TIP)
 		return e
 	end
-	b.from = box(392)
+	b.from = box(300)
 	b.dash = K.Label(p, "to", "GameFontHighlightSmall")
-	b.dash:SetPoint("TOPLEFT", 428, BAR_Y - 4)
-	b.to = box(450)
+	b.dash:SetPoint("TOPLEFT", 334, BAR_Y - 4)
+	b.to = box(350)
 	b.noLevel = K.Check(p, "Include items with no level", function(on)
 		X.TrendsSetPicker({noLevel = on})
 		pickerRefresh(p)
 	end)
-	b.noLevel:SetPoint("TOPLEFT", 488, BAR_Y + 1)
+	b.noLevel:SetPoint("TOPLEFT", 388, BAR_Y + 1)
 	K.Tooltip(b.noLevel, "Include items with no level", NOLEVEL_TIP)
-	b.clear = K.Flat(p, 56, 20)
-	b.clear:SetPoint("TOPLEFT", 672, BAR_Y)
+	-- the two tick boxes of the lists (after v0.17.0, Xn): trash greens (the pages redo) and shorter names
+	b.greens = K.Check(p, "Filter out trash greens", function(on)
+		X.TrendsSetTrashGreens(on)
+		pickerRefresh(p)
+	end)
+	b.greens:SetPoint("TOPLEFT", 628, BAR_Y + 1)
+	K.Tooltip(b.greens, "Filter out trash greens", GREENS_TIP)
+	b.short = K.Check(p, "Shorten names", function(on)
+		X.TrendsSetShortNames(on)
+		pickerRefresh(p)
+	end)
+	b.short:SetPoint("TOPLEFT", 798, BAR_Y + 1)
+	K.Tooltip(b.short, "Shorten names", SHORT_TIP)
+	b.clear = K.Flat(p, 46, 20)
+	b.clear:SetPoint("TOPLEFT", 574, BAR_Y)
 	b.clear:SetLabel("Clear")
 	b.clear.label:SetJustifyH("CENTER")
 	b.clear:SetScript("OnClick", function()
@@ -138,13 +191,13 @@ local function buildPicker(p)
 	K.Tooltip(b.clear, "Clear", "Back to every item (all categories, every level).")
 	b.note = K.Label(p, "", "GameFontDisableSmall", "RIGHT")
 	b.note:SetPoint("TOPRIGHT", 0, BAR_Y - 4)
-	b.note:SetWidth(UI.W - 740)
+	b.note:SetWidth(UI.W - 905)
 	b.note:SetWordWrap(false)
 	b.off = K.Label(p, "", "GameFontDisableSmall")
 	b.off:SetPoint("TOPLEFT", 0, BAR_Y - 4)
 	b.off:SetWidth(UI.W)
 	b.off:SetWordWrap(false)
-	b.controls = {b.label, b.cat, b.lvlLabel, b.from, b.dash, b.to, b.noLevel, b.clear, b.note}
+	b.controls = {b.label, b.cat, b.lvlLabel, b.from, b.dash, b.to, b.noLevel, b.clear, b.greens, b.short, b.note}
 end
 
 -- shows the picker as the settings say (pageKey: the page shown; some pages do not use the picker)
@@ -167,6 +220,8 @@ pickerRefresh = function(p, pageKey)
 	b.noLevel:SetEnabled(P.lvl)
 	b.noLevel.label:SetText((P.lvl and "" or GREY) .. "Include items with no level" .. (P.lvl and "" or "|r"))
 	b.clear:SetShown(P.on)
+	b.greens:SetChecked(X.S().trendsTrashGreens ~= false)
+	b.short:SetChecked(X.TrendsShortOn())
 	local text = X.TrendsPickerText()
 	b.note:SetText(text ~= "" and (GOLD .. "Showing only:|r " .. text) or (GREY .. "Showing every item|r"))
 end

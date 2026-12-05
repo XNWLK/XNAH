@@ -192,7 +192,7 @@ refresh = function(page)
 	page.foot:SetText("From " .. since .. (idx.start > X.Day() - idx.P and " (the oldest prices XNAH has)" or "") ..
 		".  A group line needs at least 3 items of the group in the basket." ..
 		(picked ~= "" and ("  " .. GOLD .. picked:gsub("^s", "S") .. ".|r") or "") ..
-		(X.TrendsLeftText(res.left) ~= "" and ("  " .. X.TrendsLeftText(res.left) .. ".") or "") ..
+		(X.TrendsLeftText(res.left, res.leftBy) ~= "" and ("  " .. X.TrendsLeftText(res.left, res.leftBy) .. ".") or "") ..
 		(busy and ("   " .. (progress or "")) or ""))
 	return X.Num(idx.basket) .. " items in the basket"
 end

@@ -56,6 +56,9 @@ function X.InitDB()
 	local db = XNAHDB
 	db.v = db.v or 1
 	db.settings = db.settings or {}
+	-- (after v0.17.0 the green part of the Trends filter got a tick box of its own, trendsTrashGreens: whoever had the
+	-- whole filter off keeps every green item in)
+	if db.settings.trendsFilter == false and db.settings.trendsTrashGreens == nil then db.settings.trendsTrashGreens = false end
 	for k, v in pairs(X.DEFAULTS) do
 		if db.settings[k] == nil then db.settings[k] = X.Copy(v) end
 	end
@@ -342,6 +345,32 @@ function X.LearnBonusEnding(id, family, name)
 	X.db.bonusEndings[name:sub(#base + 2)] = tonumber(family)
 	endingList, nameFamily = nil, nil
 	return true
+end
+-- the bonus part of a Wrath / Protection item's name ("of Shadow Wrath"), else nil (no such bonus: the whole name is the
+-- item's own). A record key "id:family" says it at once (X.BonusEnding; in another language before its ending is learned:
+-- the name minus the base name). A plain key only for a weapon or armour whose name ends with a known ending AND whose
+-- base name (the game's, loaded) is shorter - so fixed-name gear like "Gloves of Shadow Wrath" (its own name ends that
+-- way, no bonus), "Elixir of the Owl" or "Scroll of Stamina" never get a bonus part. name = the name shown (optional).
+function X.BonusPart(key, name)
+	key = tostring(key)
+	local id = X.KeyID(key)
+	local family = key:match(":(%-?%d+)$")
+	local function minusBase()
+		local base = X.BaseName(id)
+		if type(name) ~= "string" or not base or #name <= #base + 1 or name:sub(1, #base + 1) ~= base .. " " then return nil end
+		return name:sub(#base + 2)
+	end
+	if family then
+		if not X.SplitBonus(family) then return nil end
+		local ending = X.BonusEnding(family)
+		if ending then return ending end
+		name = name or X.ItemName(key)
+		return minusBase()
+	end
+	if not X.IsGear(id) then return nil end
+	name = name or X.ItemName(key)
+	if not X.BonusOfName(name) then return nil end
+	return minusBase()
 end
 -- the key of the game's item key {itemID, itemSuffix}: "id:family" for Wrath / Protection, else the plain "id"
 function X.KeyOfItemKey(itemKey)

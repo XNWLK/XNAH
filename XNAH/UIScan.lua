@@ -257,15 +257,17 @@ local function buildWindowSettings(s, c)
 		"lists. A double-click on a tracked item opens its page there.\nOff: a click only shows the item in XNAH; a " ..
 		"double-click on a tracked item searches it, and the next click opens its page.\nThe Search AH button next to " ..
 		"Buy cheapest now works either way.")
-	-- the smart filter of the Trends pages (Trends.lua, X.TrendsLeaveOut): changing it works the pages out again
-	c.check(10, -362, "Trends: leave out grey items, white gear and green gear except Wrath and Protection",
+	-- the smart filter of the Trends pages (Trends.lua, X.TrendsLeaveOut): changing it works the pages out again. Its green
+	-- part has a tick box of its own above the Trends pages ("Filter out trash greens", setting trendsTrashGreens)
+	c.check(10, -362, "Trends: leave out grey items and white gear",
 		function() return X.S().trendsFilter ~= false end, function(on)
 			X.S().trendsFilter = on
 			X.TrendsFilterChanged()
-		end, "On: the Trends pages (Market index, Item groups, What changed) leave out the clutter: grey items, white " ..
-		"weapons and armour, and green weapons and armour - except green \"of ... Wrath\" and \"of ... Protection\" items " ..
-		"(like of Shadow Wrath or of Fire Protection). White and green trade goods, cloth, ore, herbs, leather, potions, " ..
-		"recipes and the like stay in, and so does everything blue and better.\nOff: every item counts.\n" ..
+		end, "On: the Trends pages (Market index, Item groups, What changed) leave out grey items and white weapons and " ..
+		"armour. White and green trade goods, cloth, ore, herbs, leather, potions, recipes and the like stay in, and so " ..
+		"does everything blue and better.\nOff: grey items and white gear count too.\n" ..
+		"Green weapons and armour have their own tick box above the Trends pages: \"Filter out trash greens\" (on: only " ..
+		"\"of ... Wrath\" and \"of ... Protection\" green gear stays in).\n" ..
 		"(The Auction house size page counts whole scans and is the same either way.)")
 end
 

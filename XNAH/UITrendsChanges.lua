@@ -36,11 +36,11 @@ local visitFrom
 
 local function money(v) return UI.MoneyCell(v) end
 local function units(v) return v and X.Num(v) or NONE end
-local function itemCol(w)
-	return {"Item", w, "LEFT", text = function(r) return UI.ItemCell(r.key) end,
-		sort = function(r) return (X.ItemName(r.key) or ""):lower() end, desc = false}
-end
-local ITEM_TIP = "The item. Click to see it on the Items view; right-click for its menu."
+-- (with "Shorten names" on, a Wrath / Protection item shows "... of Shadow Wrath": UITrends.lua)
+local function itemCol(w) return UI.TrendsItemColumn(w) end
+local SHORT_NOTE = " With \"Shorten names\" ticked above, an \"of ... Wrath\" / \"of ... Protection\" item shows only " ..
+	"its bonus: hover the row for the full name."
+local ITEM_TIP = "The item. Click to see it on the Items view; right-click for its menu." .. SHORT_NOTE
 
 -- the three lists: field of the result, title, help, columns, column tips, first sort {column, descending}, empty text
 local LISTS = {
@@ -78,8 +78,7 @@ local function rateText(v)
 	return X.Num(X.Round(v))
 end
 local TRACKED = {
-	{"Item", 296, "LEFT", text = function(r) return UI.ItemCell(r.key) end,
-		sort = function(r) return (X.ItemName(r.key) or r.key):lower() end, desc = false},
+	UI.TrendsItemColumn(296),
 	{"Price now", 84, "RIGHT", text = function(r)
 		if r.listed == 0 then return GREY .. "none listed|r" end
 		return UI.MoneyCell(r.price, r.stale)
@@ -104,7 +103,7 @@ local TRACKED = {
 }
 local TRACKED_TIPS = {
 	"The items you track (Items view), in your own order until you sort by a column (\"Your order\" goes back). Click " ..
-		"one to see it on the Items view; right-click for its menu.",
+		"one to see it on the Items view; right-click for its menu." .. SHORT_NOTE,
 	"Its market value at the last scan or search (the typical price of the cheapest listings). Grey: the price is old. " ..
 		"\"none listed\": none were up for sale then.",
 	"Its usual price: the average of the last 30 days (else 7 or 3 days).",
@@ -187,8 +186,8 @@ local function buildTracked(page, w, y, h)
 	hot:EnableMouse(true)
 	K.Tooltip(hot, "Your tracked items", "Every item you track (Items view): where its price stands now, how it moved, " ..
 		"how much is listed and sells, and your own profit on it. All of them, whatever the item picker above the page " ..
-		"and the smart filter show (they are your own choice). Track an item with the star on its page or its right-click menu.")
-	page.trackedNote = K.Label(page, GREY .. "all of them: the item picker and the smart filter do not apply here|r",
+		"and the filters show (they are your own choice). Track an item with the star on its page or its right-click menu.")
+	page.trackedNote = K.Label(page, GREY .. "all of them: the item picker and the filters do not apply here|r",
 		"GameFontHighlightSmall")
 	page.trackedNote:SetPoint("TOPLEFT", 130, y)
 	page.trackedNote:SetWidth(460)
@@ -208,7 +207,7 @@ local function buildTracked(page, w, y, h)
 	page.trackedCount:SetPoint("TOPRIGHT", page, "TOPLEFT", w, y)
 	page.trackedCount:SetWidth(60)
 	for i, c in ipairs(TRACKED) do c.tip = TRACKED_TIPS[i] end -- the hover line of each column title
-	local tbl = K.Table(page, w, h, TRACKED, onRowClick)
+	local tbl = UI.TrendsNamedTable(K.Table(page, w, h, TRACKED, onRowClick))
 	tbl:SetPoint("TOPLEFT", 0, y - 34)
 	for _, hdr in ipairs(tbl.headers or {}) do hdr:SetWordWrap(false) end
 	-- after each redraw (sorting, scrolling): the 7-day lines; lines that had to wait for the next frame: sorted and
@@ -254,7 +253,7 @@ local function build(page, w, h)
 		count:SetPoint("TOPRIGHT", page, "TOPLEFT", x + cw, y)
 		count:SetWidth(60)
 		for j, c in ipairs(def[4]) do c.tip = def[5][j] end -- the hover line of each column title
-		local tbl = K.Table(page, cw, LIST_H, def[4], onRowClick)
+		local tbl = UI.TrendsNamedTable(K.Table(page, cw, LIST_H, def[4], onRowClick))
 		tbl:SetPoint("TOPLEFT", x, y - 34)
 		-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch)
 		if UI.SearchClickAttach then UI.SearchClickAttach(tbl, {name = "What changed list (" .. tostring(def[2]) .. ")"}) end
@@ -308,7 +307,7 @@ refresh = function(page)
 	text = text .. GREY .. "   " .. X.Num(res.seen) .. " items seen since then|r"
 	local shown = X.TrendsOutsideText(res.outside)
 	if shown ~= "" then text = text .. "  " .. GOLD .. "(" .. shown .. ")|r" end
-	local left = X.TrendsLeftText(res.left)
+	local left = X.TrendsLeftText(res.left, res.leftBy)
 	if left ~= "" then text = text .. GREY .. "  (" .. left .. ")|r" end
 	if res.tooYoung then text = text .. GREY .. "  (XNAH's prices start later than that)|r" end
 	if busy then text = text .. GREY .. "   " .. (progress or "") .. "|r" end

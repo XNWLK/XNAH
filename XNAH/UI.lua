@@ -547,6 +547,8 @@ end
 -- onDoubleClick(row, rowFrame) (the game runs the row's click for the first press, the double-click for the second),
 -- and doubleClickTip is a grey line added to the row's item tooltip. Tables without them are unchanged.
 -- tbl.onRowEnter(rowFrame), when set: runs after the row's hover (the tracked list lays its secure button over it).
+-- tbl.rowTip(row), when set: a line added to the row's item tooltip (text or nil). A column's `copy = function(row)`
+-- gives its text for "Copy this list as text" instead of `text`.
 function K.Table(parent, w, h, columns, onClick, onDoubleClick, doubleClickTip)
 	local cols = {}
 	for i, c in ipairs(columns) do cols[i] = {c[1], c[2], c[3]} end
@@ -577,6 +579,13 @@ function K.Table(parent, w, h, columns, onClick, onDoubleClick, doubleClickTip)
 		if row.key then
 			rowFrame:SetScript("OnEnter", function(self)
 				UI.ItemTooltip(self, row.key)
+				if tbl.rowTip then -- (a line of the list's own about this row, e.g. the full name of a shortened one)
+					local ok, t = pcall(tbl.rowTip, row)
+					if ok and t and X.KeyID(row.key) then
+						GameTooltip:AddLine(t, 1, 1, 1, true)
+						GameTooltip:Show()
+					end
+				end
 				local dct = tbl.doubleClickTip -- (text, or a function that gives it: it may follow a setting)
 				if type(dct) == "function" then
 					local ok, t = pcall(dct)
@@ -655,7 +664,7 @@ function K.Table(parent, w, h, columns, onClick, onDoubleClick, doubleClickTip)
 		for r = 1, math.min(#self.items, maxRows) do
 			local row, cells = self.items[r], {}
 			for i, c in ipairs(self.columns) do
-				local ok, v = pcall(c.text, row)
+				local ok, v = pcall(c.copy or c.text, row) -- (c.copy: another text for the copy, e.g. the full name)
 				cells[i] = plain(ok and v or "")
 			end
 			lines[#lines + 1] = table.concat(cells, "\t")
