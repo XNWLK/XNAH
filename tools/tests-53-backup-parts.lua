@@ -270,6 +270,7 @@ end)
 T.scene("53 backup parts: every part saved and loaded on another computer: identical", function()
 	local fileA, xnahA = computerA()
 	local A = fileTable(xnahA:gsub("^XNAHDB", "XNAHBackupDB"))
+	W.X.SaveUnpackDB(A) -- (XNAH.lua keeps item records as lists, XNAH/SaveFormat.lua; records again as at a login)
 	-- computer B: different data, the file put in place
 	W.reset()
 	local X = W.login()

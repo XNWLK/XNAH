@@ -51,10 +51,14 @@ local function sizeOf(v)
 end
 X.DataSizeOf = sizeOf
 -- one item in the items list: its whole size, and the parts (price history, patterns, seller history)
+-- (the saved file keeps a record as a list of its values when it fits: SaveFormat.lua)
 local function itemBytes(key, it)
-	return sizeOf(key) + 7 + sizeOf(it)
+	return X.SaveItemBytes and X.SaveItemBytes(key, it) or (sizeOf(key) + 7 + sizeOf(it))
 end
-local function strPart(s) return s and (#s + 12) or 0 end -- ["h"] = "...",\n
+local function strPart(s) -- "...",\n in a list (["h"] = "...",\n in a record)
+	if X.SaveTextBytes then return X.SaveTextBytes(s) end
+	return s and (#s + 12) or 0
+end
 
 -- "123 bytes", "45 KB", "6.1 MB"
 function X.SizeText(bytes)
@@ -153,12 +157,13 @@ local DB_PART = {vsell = "vendor", vbuy = "vendor", recipes = "recipes", known =
 -- (spart = the part of Save data the values belong to, Backup.lua; nil = in none)
 local function walker(add)
 	local w = {stack = {}, seen = {}}
-	function w.push(t, part, spart)
+	-- sizer(key, value) = the bytes of a table value as the file holds it (nil: walked as usual)
+	function w.push(t, part, spart, sizer)
 		if w.seen[t] then return end
 		w.seen[t] = true
 		local keys = {}
 		for k in pairs(t) do keys[#keys + 1] = k end
-		w.stack[#w.stack + 1] = {t = t, keys = keys, i = 0, part = part, spart = spart}
+		w.stack[#w.stack + 1] = {t = t, keys = keys, i = 0, part = part, spart = spart, sizer = sizer}
 	end
 	-- true when nothing is left
 	function w.step(n)
@@ -172,7 +177,10 @@ local function walker(add)
 				add(top.part, 3, top.spart)
 			else
 				local v = top.t[k]
-				if v ~= nil then
+				local n = v ~= nil and top.sizer and type(v) == "table" and top.sizer(k, v)
+				if n then
+					add(top.part, n, top.spart)
+				elseif v ~= nil then
 					add(top.part, sizeOf(k) + 7, top.spart)
 					if type(v) == "table" then w.push(v, top.part, top.spart) else add(top.part, sizeOf(v), top.spart) end
 				end
@@ -182,6 +190,13 @@ local function walker(add)
 		return #w.stack == 0
 	end
 	return w
+end
+
+-- the walk's sizer of a realm field whose records the file keeps as lists (SaveFormat.lua)
+local function sizerOf(field)
+	if field == "items" then return X.SaveItemBytes end
+	if field == "shape" then return X.SaveShapeBytes end
+	return nil
 end
 
 local function countDays(d)
@@ -263,7 +278,7 @@ function X.DataHealthBuilder()
 			if field ~= "items" then
 				local part, spart = REALM_PART[field] or "other", partOf(field, true)
 				add(part, sizeOf(field) + 7, spart)
-				if type(v) == "table" then w.push(v, part, spart) else add(part, sizeOf(v), spart) end
+				if type(v) == "table" then w.push(v, part, spart, sizerOf(field)) else add(part, sizeOf(v), spart) end
 			end
 		end
 		add("other", 20) -- the realm's key and braces
@@ -276,7 +291,7 @@ function X.DataHealthBuilder()
 						for f2, v2 in pairs(other) do
 							local spart = partOf(f2, true)
 							add("otherRealms", sizeOf(f2) + 7, spart)
-							if type(v2) == "table" then w.push(v2, "otherRealms", spart) else add("otherRealms", sizeOf(v2), spart) end
+							if type(v2) == "table" then w.push(v2, "otherRealms", spart, sizerOf(f2)) else add("otherRealms", sizeOf(v2), spart) end
 						end
 					end
 				end

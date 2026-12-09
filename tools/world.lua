@@ -128,6 +128,7 @@ end
 
 -- [[ events ]]
 function W.fire(event, ...)
+	if event == "PLAYER_LOGOUT" then W.loggedOut = true end
 	local list = W.events[event]
 	if not list then return end
 	local frames = {}
@@ -745,13 +746,23 @@ local function ser(v, indent, out, path)
 		else out[#out + 1] = string.format("%.17g", v) end
 	elseif t == "boolean" then out[#out + 1] = tostring(v)
 	elseif t == "table" then
+		-- a list part (1, 2, 3 ...) is written as values only, as the game does; the other keys after it
+		local n = 0 -- (#v may stop at any border of a table with gaps: count from 1 instead)
+		while v[n + 1] ~= nil do n = n + 1 end
 		local keys = {}
-		for k in pairs(v) do keys[#keys + 1] = k end
+		for k in pairs(v) do
+			if not (type(k) == "number" and k >= 1 and k <= n and k == math.floor(k)) then keys[#keys + 1] = k end
+		end
 		table.sort(keys, function(a, b)
 			if type(a) ~= type(b) then return type(a) < type(b) end
 			return a < b
 		end)
 		out[#out + 1] = "{\n"
+		for i = 1, n do
+			out[#out + 1] = indent .. "\t"
+			ser(v[i], indent .. "\t", out, path .. "." .. i)
+			out[#out + 1] = ",\n"
+		end
 		for _, k in ipairs(keys) do
 			out[#out + 1] = indent .. "\t["
 			ser(k, "", out, path)
@@ -770,6 +781,10 @@ function W.saveText(v, name)
 	local out = {}
 	ser(v, "", out, name)
 	return name .. " = " .. table.concat(out) .. "\n"
+end
+-- the same without the indentation (the game writes none): for sizes as the game's file has them
+function W.gameText(v, name)
+	return (W.saveText(v, name):gsub("\n\t+", "\n"))
 end
 
 -- [[ the companion addon XNAH_Backup ]] (LoadOnDemand, SavedVariables XNAHBackupDB, Dependencies XNAH): never loaded
@@ -1086,6 +1101,7 @@ function W.login(saved, reloading)
 	W.companion = W.companion or {installed = true}
 	W.companion.loaded = false -- load on demand: not loaded at login
 	W.gen = (W.gen or 0) + 1
+	W.loggedOut = false
 	W.focus, W.mouseFocus = nil, nil
 	local env = makeEnv()
 	if saved then
@@ -1109,8 +1125,13 @@ function W.login(saved, reloading)
 	return X
 end
 -- /reload: the saved data is written out as text and read back; everything else starts over
+-- the game's last event before it writes the saved files (a scene may have fired it itself)
+local function logoutEvent()
+	if not W.loggedOut then W.fire("PLAYER_LOGOUT") end
+end
 function W.reload()
 	if W.ahOpen then W.ahOpen = false end
+	logoutEvent()
 	W.saved = W.saveText(W.env.XNAHDB)
 	writeCompanion()
 	return W.login(W.saved, true)
@@ -1118,6 +1139,7 @@ end
 -- the game closes: both files written as at a reload (the companion's only if it was loaded); -> XNAH.lua's text.
 -- The next start is W.reset() + W.login(text) (or W.relog(), which keeps the companion's file on disk)
 function W.logout()
+	logoutEvent()
 	W.saved = W.saveText(W.env.XNAHDB)
 	writeCompanion()
 	return W.saved

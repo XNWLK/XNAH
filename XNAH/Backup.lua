@@ -249,6 +249,8 @@ local function realmPart(part, file, pick)
 	local realms = X.db.realms
 	for mine, theirs in pairs(pick) do
 		local src = file.realms[theirs] or {}
+		-- a file saved by XNAH after v0.19.0 keeps item records as lists (SaveFormat.lua): records again before they go in
+		if X.SaveUnpackRealm then X.SaveUnpackRealm(src) end
 		local r = realms[mine]
 		if type(r) ~= "table" then r = {} realms[mine] = r end
 		for field in pairs(r) do if X.BackupPartOf(field, true) == part then r[field] = nil end end

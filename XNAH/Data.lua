@@ -1,7 +1,7 @@
 -- Saved data, price history and the numbers worked out from it.
 --
 -- XNAHDB = {
---   v = 1, settings = {...},
+--   v = 2 (the file's form: item records and shape entries as lists, SaveFormat.lua; 1 = records only), settings = {...},
 --   realms = {["Realm <id>"] = {items = {[key] = item}, scans = {scan, ...} (oldest first, the last X.MAX_SCANS),
 --     lastFull = t, notes = {[day] = {t, x}} (your notes on the graphs, GraphNotes.lua)}},
 --     scan = {t, kind ("full" or what a search scan was for), items, auctions, secs (how long it took), skipped,
@@ -63,6 +63,9 @@ function X.InitDB()
 		if db.settings[k] == nil then db.settings[k] = X.Copy(v) end
 	end
 	db.realms = db.realms or {}
+	-- the saved file keeps item records and market shape entries as short lists of their values (SaveFormat.lua):
+	-- records again here, before anything reads them
+	if X.SaveUnpackDB then X.SaveUnpackDB(db) end
 	db.vsell = db.vsell or {}
 	db.vbuy = db.vbuy or {}
 	db.recipes = db.recipes or {}

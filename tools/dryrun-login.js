@@ -66,6 +66,80 @@ const report = run(`
         pts, deep, first and os.date("!%Y-%m-%d", first * 86400) or "-", #(r.scans or {}), r.ledger and r.ledger.sales and #r.ledger.sales or 0) or "")
   end
   for _, l in ipairs(W.chat or {}) do if tostring(l):find("joined") then out[#out + 1] = "chat: " .. tostring(l):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") end end
+  -- the saved file's form (SaveFormat.lua): what the game writes at the logout (records as lists), how long packing
+  -- takes, and reading it back (compile, run, the lists back to records) against the same data written as records
+  if X.SavePackForLogout then
+    local function tables(v, seen)
+      seen = seen or {}
+      if type(v) ~= "table" or seen[v] then return 0 end
+      seen[v] = true
+      local n = 1
+      for _, x in pairs(v) do n = n + tables(x, seen) end
+      return n
+    end
+    local function readBack(text)
+      local env = {}
+      local t0 = os.clock()
+      local fn = assert(load(text, "=XNAH.lua", "t", env))
+      local t1 = os.clock()
+      fn()
+      return env.XNAHDB, t1 - t0, os.clock() - t1
+    end
+    local diffs, firstDiff = 0, nil
+    local function same(a, b, path)
+      if type(a) == "table" and type(b) == "table" then
+        for k, v in pairs(a) do same(v, b[k], path .. "." .. tostring(k)) end
+        for k in pairs(b) do if a[k] == nil then diffs = diffs + 1 firstDiff = firstDiff or (path .. "." .. tostring(k)) end end
+      elseif a ~= b then
+        diffs = diffs + 1
+        firstDiff = firstDiff or (path .. ": " .. tostring(a) .. " / " .. tostring(b))
+      end
+    end
+    -- written as the game does at the logout (the stand-in's writer, then without its indentation)
+    local function write()
+      local t0 = os.clock()
+      local text = W.saveText(W.env.XNAHDB)
+      return (text:gsub("\\n\\t+", "\\n")), os.clock() - t0
+    end
+    local plainText, wa = write()
+    local plainTables = tables(W.env.XNAHDB)
+    local t0 = os.clock()
+    local realms, packed, kept = X.SavePackForLogout()
+    local packSecs = os.clock() - t0
+    local packedText, wb = write()
+    local packedTables = tables(W.env.XNAHDB)
+    X.SaveRestore()
+    -- read back as the game does at the login (best of two: the stand-in's timings jump around)
+    local A, ca, ra = readBack(plainText)
+    local _, ca2, ra2 = readBack(plainText)
+    if ca2 + ra2 < ca + ra then ca, ra = ca2, ra2 end
+    local B, cb, rb, ub, unpackedN = nil, math.huge, 0, 0, 0
+    for _ = 1, 2 do
+      local b, c, r = readBack(packedText)
+      local t1 = os.clock()
+      local n = X.SaveUnpackDB(b)
+      local u = os.clock() - t1
+      if c + r + u < cb + rb + ub then B, cb, rb, ub, unpackedN = b, c, r, u, n end
+    end
+    local unpacked = unpackedN
+    local va = A.v
+    A.v, B.v = nil, nil
+    same(A, B, "XNAHDB")
+    A.v = va
+    out[#out + 1] = ""
+    out[#out + 1] = "the saved file (as the game writes it, no indentation; stand-in CPU times, the game's Lua is far faster):"
+    out[#out + 1] = string.format("  records (as before):        %10d bytes, %6d tables; read: compile %4.0f ms + run %4.0f ms = %4.0f ms",
+      #plainText, plainTables, ca * 1000, ra * 1000, (ca + ra) * 1000)
+    out[#out + 1] = string.format("  lists (packed at logout):   %10d bytes, %6d tables; read: compile %4.0f ms + run %4.0f ms + " ..
+      "unpack %4.0f ms = %4.0f ms", #packedText, packedTables, cb * 1000, rb * 1000, ub * 1000, (cb + rb + ub) * 1000)
+    out[#out + 1] = string.format("  %.1f%% smaller, %d fewer tables, reading %.0f%% quicker; packing at the logout %.0f ms (%d realms, %d " ..
+      "records packed, %d left as records, %d unpacked again)", 100 * (1 - #packedText / #plainText), plainTables - packedTables,
+      100 * (1 - (cb + rb + ub) / (ca + ra)), packSecs * 1000, realms, packed, kept, unpacked)
+    out[#out + 1] = string.format("  the logout (the stand-in's writer, the game's own is C): records written in %.0f ms; lists packed %.0f ms + " ..
+      "written %.0f ms = %.0f ms", wa * 1000, packSecs * 1000, wb * 1000, (packSecs + wb) * 1000)
+    out[#out + 1] = "  read back and unpacked = the same data as written: " .. (diffs == 0 and "yes, every field" or
+      ("NO, " .. diffs .. " differences, first " .. tostring(firstDiff)))
+  end
   if __pages ~= "" then
     local before, atLogin = #__saved, #W.saveText(W.env.XNAHDB)
     -- the slowest single step of each sliced job (by its name)
