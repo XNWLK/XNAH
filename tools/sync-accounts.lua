@@ -11,9 +11,17 @@
 --     grid, item.pw, is the newest one of any account), vendor prices, recipes and which characters know them;
 --   - your notes on the graphs (realm notes): per day the one written (or removed) last on any account.
 -- In:  ACCTS = {{label = "wow1", db = XNAHDB table or nil}, ...}, NOW = seconds
+--   SAVEFMT = the functions of the addon's XNAH/SaveFormat.lua (sync-accounts.js loads it): files written by XNAH after
+--   v0.19.0 keep item records and market shape entries as lists. Every file is read in either form; each account's
+--   new file is written in the form its file had (an old one stays old: the game packs it at its next logout).
 -- Out: SYNC.out[i] = text of the new XNAH.lua of ACCTS[i]; SYNC.report = lines
 SYNC = {out = {}, report = {}}
 local function say(s) SYNC.report[#SYNC.report + 1] = s end
+assert(type(SAVEFMT) == "table" and SAVEFMT.SaveUnpackDB, "SAVEFMT (XNAH/SaveFormat.lua) is not loaded")
+for _, a in ipairs(ACCTS) do
+	a.packed = SAVEFMT.SaveIsPacked(a.db)
+	SAVEFMT.SaveUnpackDB(a.db)
+end
 
 local function copy(t)
 	if type(t) ~= "table" then return t end
@@ -185,6 +193,7 @@ for i, a in ipairs(ACCTS) do
 		end
 	end
 	db.sync = {at = NOW, label = a.label, accounts = labels}
+	if a.packed then SAVEFMT.SavePackDB(db) end
 	say(a.label .. ": " .. imported .. " characters from other accounts, " .. prices .. " newer prices, " .. moved ..
 		" ledger entries of other accounts" .. (noteCount > 0 and (", " .. noteCount .. " notes") or ""))
 	SYNC.out[i] = db
@@ -198,13 +207,23 @@ end
 local function value(v, indent, out)
 	local t = type(v)
 	if t == "table" then
+		-- a list part (1, 2, 3 ...) as values only, as the game writes it; the other keys after it
+		local n = 0 -- (#v may stop at any border of a table with gaps: count from 1 instead)
+		while v[n + 1] ~= nil do n = n + 1 end
 		local keys = {}
-		for k in pairs(v) do keys[#keys + 1] = k end
+		for k in pairs(v) do
+			if not (type(k) == "number" and k >= 1 and k <= n and k == math.floor(k)) then keys[#keys + 1] = k end
+		end
 		table.sort(keys, function(x, y)
 			if type(x) ~= type(y) then return type(x) == "number" end
 			return x < y
 		end)
 		out[#out + 1] = "{\n"
+		for i = 1, n do
+			out[#out + 1] = indent .. "\t"
+			value(v[i], indent .. "\t", out)
+			out[#out + 1] = ",\n"
+		end
 		for _, k in ipairs(keys) do
 			out[#out + 1] = indent .. "\t" .. key(k) .. " = "
 			value(v[k], indent .. "\t", out)
