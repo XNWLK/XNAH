@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.20.0
+
+XNAH runs lighter: smoother full scans, less memory, a faster login and a smaller saved file, with no data lost.
+
+- Full scan: every step of the scan now works at most a few milliseconds a frame, so the game no longer stutters
+  while a scan is saved.
+- Browsing the auction house: each listing is recorded once. Before, scrolling the list recorded the earlier rows
+  again and counted them more than once in the day's numbers.
+- After a browse, an item search or a vendor visit only the items with new prices are worked out again; the Trends
+  pages wait for a full scan or a new day.
+- Memory: about 4 minutes after the window closes XNAH lets go of the Market list and its caches (from about 45 MB
+  down to about 7 MB in a test with a big realm); they are worked out again when you open it.
+- Login: the clean-up of old random-bonus records runs only after an update, Sync accounts or Load data, not at every
+  login. Bag changes, crafting windows and gold changes do less work.
+- The saved file is about 20% smaller: prices are stored in a shorter form when you log out, read back exactly the
+  same. A file saved by this version cannot be read by an older XNAH. Save data files keep the old form.
+- **Restart the game fully** (a new file).
+
 ## v0.19.0
 
 The Trends pages can now leave out items that hardly trade: junk nobody buys, or a pricey item that just sits there.
