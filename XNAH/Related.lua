@@ -356,7 +356,9 @@ end
 
 -- [[ a little per frame, kept until new prices ]]
 local version = 0
-X.On("XNAH_PRICES", function(kind) if kind ~= "names" then version = version + 1 end end)
+-- (not for names, nor for new prices of a few items - a browse, an item search, a vendor: kind "few"; worked out
+-- again after a full scan or on a new day)
+X.On("XNAH_PRICES", function(kind) if kind ~= "names" and kind ~= "few" then version = version + 1 end end)
 local cache = {}     -- ["key|days"] = {res, ver, day, items, used}
 local markets = {}   -- [days] = {level, ver, day, items}
 local CACHE_MAX = 20 -- results kept (the ones looked at longest ago go first)

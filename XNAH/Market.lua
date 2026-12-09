@@ -2,6 +2,25 @@
 -- whether it is worth trading.
 local ADDON, X = ...
 
+-- [[ new prices of a few items ]] X.PricesFew(tag, seconds, keys): keys = {[item key] = true} got new prices (a browse,
+-- an item search, a vendor). They are gathered per tag and XNAH_PRICES goes out once, that many seconds after the last call with
+-- that tag, as ("few", {[key] = true, ...}): the Market view works out only those rows again, the Trends pages and
+-- Moves with wait for a full scan or a new day. XNAH_PRICES without keys (a full scan, a setting, a slim down ...) =
+-- everything again, so a sender that does not say which items changed is always right.
+local fewWaiting = {} -- [tag] = {[key] = true}
+function X.PricesFew(tag, seconds, keys)
+	local set = fewWaiting[tag]
+	if not set then
+		set = {}
+		fewWaiting[tag] = set
+	end
+	for key in pairs(keys or {}) do set[key] = true end
+	X.Debounce(tag, seconds, function()
+		if fewWaiting[tag] == set then fewWaiting[tag] = nil end
+		if next(set) then X.Fire("XNAH_PRICES", "few", set) end
+	end)
+end
+
 -- the usual price of an item, for comparing a listing against: 30-day average, else 7-day, else 3-day
 function X.Usual(key)
 	local it = X.Items()[key]

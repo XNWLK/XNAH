@@ -10,6 +10,10 @@
 -- Each row has a small line of its last 7 days of prices (worked out only for the rows on screen, a few a frame, and
 -- kept until new prices arrive). UI.MarketSpark(key) gives that line's numbers (the tracked list of the Items view
 -- uses it too).
+-- New prices of a few items (XNAH_PRICES "few", keys: a browse, an item search, a vendor) work out only those rows
+-- again (a little per frame) and drop the kept column orders; anything else works out every row again. A row keeps its
+-- numbers in the array part of its table (under a third of a table with named fields); r.trend etc. still
+-- read by name through ROW_MT. A while after the window closed UI.lua lets the rows go (UI.MarketForget).
 -- Also here: UI.NumberTiles / UI.SetTile, the small number tiles the other views use too.
 -- Layout (UI.W x UI.H, read when the view is built): tiles 46 high at the top; filters at y -54; the list from y -100;
 -- a footer line at the bottom.
@@ -59,6 +63,7 @@ end
 local rows            -- one row per known item, in the order of the item keys (nil until first worked out)
 local counts = {}     -- numbers for the tiles, worked out with the rows
 local dirty = true    -- new prices since the rows were worked out
+local few = {}        -- [key] = true: new prices of only these items since the rows were worked out (dirty = all)
 local building = false
 local progress = ""
 local refilter = true -- the search or a filter changed
@@ -154,7 +159,16 @@ local function drawSpark(rowFrame, r, col)
 end
 UI.MarketSpark = sparkOf
 
-X.On("XNAH_PRICES", function()
+-- kind "few" + keys = only those items have new prices (their rows and lines are worked out again); anything else
+-- (no kind: a full scan, a setting, a slim down ...) = every row
+X.On("XNAH_PRICES", function(kind, keys)
+	if kind == "few" and type(keys) == "table" then
+		for key in pairs(keys) do
+			few[key] = true
+			sparks[key] = nil
+		end
+		return
+	end
 	dirty = true
 	sparks = {}
 end)
@@ -296,27 +310,58 @@ local function startMade()
 	end)
 end
 
--- [[ rows ]]
+-- [[ rows ]] {key = item key, [1] name (lower case), [2] item ID, [3] quality, [4] cheapest, [5] market value, [6] vs
+-- usual %, [7] trend % a week, [8] ups & downs %, [9] listed vs normal %, [10] listed on a usual day (7 days), [11] days of
+-- history, [12] listed now, [13] seen (time), [14] old price, [15] mv, [16] ms, [17] sells a day (nil = not read yet)}.
+-- The numbers sit in the array part (made at its full size by the table constructor): about 370 bytes a row instead of
+-- about 1.3 KB with 18 named fields - 16,869 items were about 22 MB. Read by name: r.trend etc. (ROW_MT).
+local R_NAME, R_ID, R_Q, R_MIN, R_MKT, R_VS, R_TREND, R_VOL, R_SUPPLY = 1, 2, 3, 4, 5, 6, 7, 8, 9
+local R_QTY7, R_DAYS, R_QTY, R_T, R_STALE, R_MV, R_MS, R_RATE = 10, 11, 12, 13, 14, 15, 16, 17
+local ROW_SLOTS = {name = R_NAME, id = R_ID, q = R_Q, min = R_MIN, mkt = R_MKT, vs = R_VS, trend = R_TREND, vol = R_VOL,
+	supply = R_SUPPLY, qty7 = R_QTY7, days = R_DAYS, qty = R_QTY, t = R_T, stale = R_STALE, mv = R_MV, ms = R_MS, rate = R_RATE}
+local ROW_MT = {
+	__index = function(r, k)
+		local i = ROW_SLOTS[k]
+		if i then return rawget(r, i) end
+	end,
+	__newindex = function(r, k, v) rawset(r, ROW_SLOTS[k] or k, v) end,
+}
 -- Rising / Falling / Short supply / Flooded: the same rules as X.Movers (Market.lua) - enough days of history, a fresh
 -- price, and the price or the number listed going that way. r.mv = "up" / "down", r.ms = "short" / "flood".
 local function markMoves(r, minS)
-	r.mv, r.ms = nil, nil
-	if r.stale or not r.t or r.days < minS then return end
-	r.mv, r.ms = X.MoveKinds(r.trend, r.supply, r.qty7)
+	r[R_MV], r[R_MS] = nil, nil
+	if r[R_STALE] or not r[R_T] or r[R_DAYS] < minS then return end
+	r[R_MV], r[R_MS] = X.MoveKinds(r[R_TREND], r[R_SUPPLY], r[R_QTY7])
 end
 
 local function makeRow(key, it, minS)
 	local cur = it.cur or {}
 	local st = X.Stats(it) or {}
-	local id = it.id or X.KeyID(key)
 	local usual = st.avg30 or st.avg7 or st.avg3
 	local vs
 	if cur.min and usual and usual > 0 and (cur.qty or 0) > 0 then vs = (cur.min / usual - 1) * 100 end
-	local r = {key = key, id = id, name = (it.n or ""):lower(), q = it.q or 1, min = cur.min, mkt = cur.mkt, usual = usual,
-		vs = vs, trend = st.trend, vol = st.vol, supply = st.supply, qty7 = st.qty7, days = st.days or 0, qty = cur.qty,
-		t = cur.t, stale = not X.Fresh(it)}
+	local r = setmetatable({key = key, (it.n or ""):lower(), it.id or X.KeyID(key), it.q or 1, cur.min, cur.mkt, vs, st.trend,
+		st.vol, st.supply, st.qty7, st.days or 0, cur.qty, cur.t, not X.Fresh(it), nil, nil, nil}, ROW_MT)
 	markMoves(r, minS)
 	return r
+end
+-- the tiles' numbers of one row, added (sign 1) or taken away (-1)
+local function countRow(c, r, sign)
+	c.known = c.known + sign
+	if (r[R_QTY] or 0) > 0 then c.listed = c.listed + sign end
+	if r[R_MV] then c[r[R_MV]] = c[r[R_MV]] + sign end
+	if r[R_MS] then c[r[R_MS]] = c[r[R_MS]] + sign end
+end
+-- the place of an item key in the rows (they are in item key order): place, found
+local function findRow(list, key)
+	local lo, hi = 1, #list
+	while lo <= hi do
+		local mid = math.floor((lo + hi) / 2)
+		local k = list[mid].key
+		if k == key then return mid, true end
+		if k < key then lo = mid + 1 else hi = mid - 1 end
+	end
+	return lo, false
 end
 
 -- [[ sorting all rows ]] (the table itself would only sort the rows it shows) The order of ALL rows by a column is
@@ -440,7 +485,7 @@ local function fixNames()
 	for _, r in ipairs(unnamed) do
 		local it = items[r.key]
 		if it and it.n and it.n ~= "" then
-			r.name, r.q = it.n:lower(), it.q or r.q
+			r[R_NAME], r[R_Q] = it.n:lower(), it.q or r[R_Q]
 			changed = true
 		else
 			left[#left + 1] = r
@@ -466,12 +511,12 @@ local function newPass(list, sig, text)
 		local stop = math.min(#list, i + count)
 		for k = i + 1, stop do
 			local r = list[k]
-			if (not hasText or r.name:find(text, 1, true) or (num and r.id == num) or r.key == text)
-				and (not q or (r.q or 1) >= q)
-				and (not listed or (r.qty or 0) > 0)
-				and (not move or r.mv == move or r.ms == move)
+			if (not hasText or r[R_NAME]:find(text, 1, true) or (num and r[R_ID] == num) or r.key == text)
+				and (not q or (r[R_Q] or 1) >= q)
+				and (not listed or (r[R_QTY] or 0) > 0)
+				and (not move or r[R_MV] == move or r[R_MS] == move)
 				and (not watch or X.Watched(r.key))
-				and (not craft or (r.id ~= nil and made and made[r.id])) then
+				and (not craft or (r[R_ID] ~= nil and made and made[r[R_ID]])) then
 				n = n + 1
 				out[n] = r
 			end
@@ -558,6 +603,7 @@ end
 local function startRows()
 	if building then return end
 	building, dirty = true, false
+	few = {} -- (every item is read from here on, those too)
 	local items = X.Items()
 	local keys = {}
 	for key in pairs(items) do keys[#keys + 1] = key end
@@ -580,11 +626,8 @@ local function startRows()
 			if it then
 				local r = makeRow(key, it, minS)
 				out[#out + 1] = r
-				if r.name == "" then miss[#miss + 1] = r end
-				c.known = c.known + 1
-				if (r.qty or 0) > 0 then c.listed = c.listed + 1 end
-				if r.mv then c[r.mv] = c[r.mv] + 1 end
-				if r.ms then c[r.ms] = c[r.ms] + 1 end
+				if r[R_NAME] == "" then miss[#miss + 1] = r end
+				countRow(c, r, 1)
 			end
 		end
 		return i >= nk
@@ -607,11 +650,98 @@ local function startRows()
 	end)
 end
 
+-- [[ new prices of a few items ]] only their rows are worked out again (a little per frame, like all rows), then put in
+-- place of the old ones (a new item: added at its place, an item gone: taken out); the kept column orders are dropped
+-- (the sort of the column shown is worked out again from the rows, far quicker than the rows themselves). More than
+-- FEW_MAX of all rows: every row again.
+local FEW_MAX = 0.25
+local function startFew()
+	if building or not rows then return end
+	local keys = {}
+	for key in pairs(few) do keys[#keys + 1] = key end
+	if #keys > #rows * FEW_MAX then
+		dirty = true
+		startRows()
+		return
+	end
+	few = {}
+	table.sort(keys)
+	building = true
+	local items, minS = X.Items(), X.S().minSamples
+	local made2, i = {}, 0
+	local function work(count)
+		local stop = math.min(#keys, i + count)
+		while i < stop do
+			i = i + 1
+			local it = items[keys[i]]
+			made2[i] = it and makeRow(keys[i], it, minS) or false
+		end
+		return i >= #keys
+	end
+	progress = "Reading new prices: 0 / " .. X.Num(#keys)
+	X.Job("market rows", function()
+		if X.Items() ~= items or dirty then return true end -- (another realm, or every row is wanted again anyway)
+		local done = inFrame(work, ROWS[1], ROWS[2], ROWS[3])
+		progress = "Reading new prices: " .. X.Num(i) .. " / " .. X.Num(#keys)
+		return done
+	end, function()
+		building = false
+		if i < #keys or X.Items() ~= items or dirty then
+			if not dirty then for _, key in ipairs(keys) do few[key] = true end end -- (tried again)
+			if UI.current == "market" then UI.Refresh(true) end
+			return
+		end
+		-- a new list (a sort or search pass still going on the old one stops by itself)
+		local list = {}
+		for k = 1, #rows do list[k] = rows[k] end
+		local c, gone = counts, {}
+		for k, key in ipairs(keys) do
+			local r = made2[k]
+			local at, found = findRow(list, key)
+			if found then
+				local old = list[at]
+				countRow(c, old, -1)
+				gone[old] = true
+				if r then list[at] = r else table.remove(list, at) end
+			elseif r then
+				table.insert(list, at, r)
+			end
+			if r then
+				countRow(c, r, 1)
+				if r[R_NAME] == "" then unnamed[#unnamed + 1] = r end
+			end
+		end
+		local left = {}
+		for _, r in ipairs(unnamed) do if not gone[r] then left[#left + 1] = r end end
+		rows, unnamed = list, left
+		orders, orderCols = {}, {}
+		pass = nil
+		refilter = true
+		if UI.current == "market" then UI.Refresh(true) end
+	end)
+end
+
+-- [[ memory ]] the rows, the column orders and the 7-day lines are let go a while after the window closed (UI.lua,
+-- UI.OnFree); the next look at the view works them out again (a little per frame, as the first time). False while
+-- they are being worked out.
+function UI.MarketForget()
+	if building then return false end
+	rows, counts, shown, unnamed, pass, sorting = nil, {}, {}, {}, nil, nil
+	orders, orderCols, sparks, sparkWant, few = {}, {}, {}, {}, {}
+	dirty, refilter, resetOffset, waiting = true, true, true, false
+	if thePanel and thePanel.tbl then
+		thePanel.tbl.items = {}
+		thePanel.tbl.offset = 0
+	end
+	return true
+end
+UI.OnFree(UI.MarketForget)
+
 -- [[ the columns ]]
 local function money(v, stale) return UI.MoneyCell(v, stale) end
 local function rateOf(r)
-	if r.rate == nil then r.rate = X.SaleRate and X.SaleRate(r.key) or false end
-	return r.rate or nil
+	if r[R_RATE] == nil then r[R_RATE] = X.SaleRate and X.SaleRate(r.key) or false end
+	return r[R_RATE] or nil
 end
 -- ups and downs: how much the price moves from day to day (% spread); steady under 10%, wild over 25%
 local function volText(v)
@@ -622,19 +752,19 @@ end
 UI.VolText = volText
 local TREND_COL, SUPPLY_COL = 5, 9
 local COLUMNS = {
-	{"Item", 274, "LEFT", text = function(r) return UI.ItemCell(r.key) end, sort = function(r) return r.name end, desc = false},
+	{"Item", 274, "LEFT", text = function(r) return UI.ItemCell(r.key) end, sort = function(r) return r[R_NAME] end, desc = false},
 	{"Cheapest", 78, "RIGHT", text = function(r)
 		if r.qty == 0 then return GREY .. "none|r" end
 		return money(r.min, r.stale)
-	end, sort = function(r) return r.min end},
-	{"Market value", 78, "RIGHT", text = function(r) return money(r.mkt, r.stale) end, sort = function(r) return r.mkt end},
+	end, sort = function(r) return r[R_MIN] end},
+	{"Market value", 78, "RIGHT", text = function(r) return money(r.mkt, r.stale) end, sort = function(r) return r[R_MKT] end},
 	-- the cheapest listing against the usual price (30-day average, else 7 or 3 days): under = cheap now
-	{"vs usual", 58, "RIGHT", text = function(r) return r.vs and X.Pct(r.vs, true) or NONE end, sort = function(r) return r.vs end},
+	{"vs usual", 58, "RIGHT", text = function(r) return r.vs and X.Pct(r.vs, true) or NONE end, sort = function(r) return r[R_VS] end},
 	{"Trend/wk", 70, "RIGHT", text = function(r)
 		if not r.trend then return NONE end
 		return X.Arrow(r.trend) .. " " .. X.Pct(r.trend)
-	end, sort = function(r) return r.trend end},
-	{"Ups & downs", 64, "RIGHT", text = function(r) return volText(r.vol) end, sort = function(r) return r.vol end},
+	end, sort = function(r) return r[R_TREND] end},
+	{"Ups & downs", 64, "RIGHT", text = function(r) return volText(r.vol) end, sort = function(r) return r[R_VOL] end},
 	{"Sells a day", 64, "RIGHT", text = function(r)
 		local rate = rateOf(r)
 		return rate and X.Rate(rate) or NONE
@@ -642,16 +772,16 @@ local COLUMNS = {
 	{"Listed", 52, "RIGHT", text = function(r)
 		if r.qty == nil then return NONE end
 		return (r.qty == 0 and GREY or "") .. X.Num(r.qty) .. (r.qty == 0 and "|r" or "")
-	end, sort = function(r) return r.qty end},
+	end, sort = function(r) return r[R_QTY] end},
 	-- listed now against the 7-day average number listed
 	{"vs normal", 60, "RIGHT", text = function(r) return r.supply and X.Pct(r.supply, true) or NONE end,
-		sort = function(r) return r.supply end},
+		sort = function(r) return r[R_SUPPLY] end},
 	-- the 7-day line is drawn over this cell (no sorting: it would have to read the history of every item)
 	{"7 days", 64, "LEFT", text = function(r) return sparks[r.key] == false and SPARK_NONE or "" end},
 	{"Seen", 58, "RIGHT", text = function(r)
 		if not r.t then return GREY .. "never|r" end
 		return (r.stale and "|cff777777" or "") .. X.Ago(r.t) .. (r.stale and "|r" or "")
-	end, sort = function(r) return r.t end},
+	end, sort = function(r) return r[R_T] end},
 }
 COLUMNS[7].slow = true -- (sorting by it reads the sales speed of every item: worked out over a few more frames)
 -- the hover line of each column title
@@ -886,7 +1016,7 @@ local function build(panel)
 end
 
 local function refresh(panel)
-	if dirty and not building then startRows() end
+	if dirty and not building then startRows() elseif next(few) and not building then startFew() end
 	if refilter and rows then
 		applyFilter(panel.tbl)
 	elseif waiting and rows then

@@ -387,9 +387,11 @@ local function onBrowse()
 	local results = X.Try(C_AuctionHouse.GetBrowseResults)
 	if not results then return end
 	local t = X.Now()
+	local few = {} -- (only these items have new prices: X.PricesFew, Market.lua)
 	for _, r in ipairs(results) do
 		local key = keyOf(r.itemKey)
 		if key and r.minPrice and r.minPrice > 0 then
+			few[key] = true
 			local info = X.Try(C_AuctionHouse.GetItemKeyInfo, r.itemKey)
 			local name = info and X.Plain(info.itemName)
 			if name == "" then name = nil end
@@ -399,7 +401,7 @@ local function onBrowse()
 			keyName(key, info, r.itemKey) -- (a Wrath / Protection record: its name later when there is none yet; the ending learned)
 		end
 	end
-	X.Debounce("browse", 0.5, function() X.Fire("XNAH_PRICES") end)
+	X.PricesFew("browse", 0.5, few)
 end
 X.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", onBrowse)
 X.On("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", onBrowse)
@@ -415,7 +417,7 @@ local function recordList(key, list, name, quality)
 	if #list == 0 then return end
 	local min, mkt, qty, auc = X.MarketValue(list)
 	local it = X.Record(key, X.Now(), min, mkt, qty, auc, name, quality)
-	X.Debounce("search", 0.3, function() X.Fire("XNAH_PRICES") end)
+	X.PricesFew("search", 0.3, {[key] = true})
 	return it
 end
 X.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
@@ -500,7 +502,9 @@ function X.ScanItemsNext()
 		X.scan = {state = "idle", text = "Scanned " .. s.total .. " items (" .. s.kind .. ")"}
 		X.Print("scan done: " .. s.total .. " items (" .. s.kind .. ")")
 		X.Fire("XNAH_SCAN")
-		X.Fire("XNAH_PRICES")
+		local few = {}
+		for _, k in ipairs(s.queue) do few[k] = true end
+		X.Fire("XNAH_PRICES", "few", few)
 		return
 	end
 	s.waitFor = key

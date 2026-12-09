@@ -29,6 +29,44 @@ function UI.AddTab(key, title, build, refresh, order, hidden)
 	table.sort(UI.order, function(a, b) return UI.tabs[a].n < UI.tabs[b].n end)
 end
 
+-- [[ memory ]] (after v0.19.0) The big lists worked out for the views - the Market rows, the numbers of every item
+-- (X.statsCache), the Trends slow-items numbers, the item groups - are let go FREE_AFTER seconds after the window
+-- closed; never while it is shown, the auction house is open, a scan or any sliced job (X.Job) runs: then again
+-- FREE_RETRY seconds later. Opening the window again works them out again with the same sliced jobs as the first time.
+-- UI.OnFree(fn): fn runs at that moment (each file adds its own). UI.FreeNow() = the same at once (tests).
+UI.FREE_AFTER, UI.FREE_RETRY = 240, 30
+UI.freed = 0 -- how many times it was done (tests)
+local freeers = {}
+function UI.OnFree(fn) freeers[#freeers + 1] = fn end
+function UI.FreeNow()
+	for _, fn in ipairs(freeers) do
+		local ok, err = pcall(fn)
+		if not ok then X.OnError(err) end
+	end
+	UI.freed = UI.freed + 1
+	pcall(collectgarbage, "step", 1000)
+end
+local freeToken
+local function freeLater(wait)
+	local token = {}
+	freeToken = token
+	X.After(wait, function()
+		if freeToken ~= token then return end -- (opened again, or a newer wait)
+		local f = UI.Frame and UI.Frame()
+		if f and f:IsShown() then freeToken = nil return end
+		if X.ahOpen or (X.scan and X.scan.state ~= "idle") or X.JobList() ~= "nothing" then
+			freeLater(UI.FREE_RETRY)
+			return
+		end
+		freeToken = nil
+		UI.FreeNow()
+	end)
+end
+UI.OnFree(function()
+	X.statsCache = setmetatable({}, {__mode = "k"}) -- (weak keys, but the item records live on: it never emptied itself)
+	if X.ItemGroupForget then X.ItemGroupForget() end
+end)
+
 -- views that were joined into others or renamed: old names still open the right one
 -- (the Opportunities view "opps" was taken out after v0.9.0: a saved "opps" opens the first view, Items)
 UI.ALIASES = {item = "items", ledger = "gold", wealth = "gold", settings = "scan"}
@@ -317,8 +355,16 @@ build = function()
 	local pos = X.S().window
 	if pos and pos[1] then frame:ClearAllPoints() frame:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) end
 	tinsert(UISpecialFrames, "XNAHFrame")
-	frame:SetScript("OnHide", function() K.CloseMenu() byAH, docked = false, false end)
-	frame:SetScript("OnShow", function() UI.Place() UI.Refresh(true) end)
+	frame:SetScript("OnHide", function()
+		K.CloseMenu()
+		byAH, docked = false, false
+		freeLater(UI.FREE_AFTER)
+	end)
+	frame:SetScript("OnShow", function()
+		freeToken = nil
+		UI.Place()
+		UI.Refresh(true)
+	end)
 	buildHeader()
 	buildGrip()
 	frame.content = CreateFrame("Frame", nil, frame)

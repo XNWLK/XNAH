@@ -377,9 +377,14 @@ X.On("XNAH_AH", function(open)
 	end
 end)
 
--- new prices, watch list, sales speed, bags: the columns again (a moment later, once)
-local function changed()
-	cache = {}
+-- new prices, watch list, sales speed, bags: the columns again (a moment later, once); new prices of a few items
+-- (XNAH_PRICES "few", keys) forget only theirs
+local function changed(kind, keys)
+	if kind == "few" and type(keys) == "table" then
+		for key in pairs(keys) do cache[key] = nil end
+	else
+		cache = {}
+	end
 	if not X.ahOpen then return end
 	X.Debounce("ahpanel", 0.3, function()
 		A.FillLists()

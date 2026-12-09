@@ -1282,6 +1282,7 @@ function X.ItemGroup(key)
 	end
 	return g[1], g[2], g[3], g[4]
 end
+function X.ItemGroupForget() groupCache = {} end -- (the window closed a while ago: UI.lua, UI.OnFree)
 
 -- [[ the scans of this realm ]] X.Scans(kind) -> the scans saved (see the top of this file), oldest first; kind =
 -- "full" for full scans only, nil for all. The list itself (do not change it).

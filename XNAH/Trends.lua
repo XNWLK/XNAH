@@ -403,8 +403,10 @@ end
 
 -- [[ worked out a little per frame, kept until new prices or a new day ]]
 local version = 0
--- (item names coming in from the game change no number here: kind "names")
-X.On("XNAH_PRICES", function(kind) if kind ~= "names" then version = version + 1 end end)
+-- (item names coming in from the game change no number here: kind "names"; nor do new prices of a few items - a browse,
+-- an item search, a vendor: kind "few" - the pages are worked out again after a full scan or on a new day; a setting,
+-- the picker and the filters redo them through X.TrendsFilterChanged)
+X.On("XNAH_PRICES", function(kind) if kind ~= "names" and kind ~= "few" then version = version + 1 end end)
 
 -- [[ the smart filter ]] (see the top of this file)
 X.Default("trendsFilter", true)      -- grey items and white gear left out (Settings)
@@ -542,7 +544,10 @@ function X.TrendsSlow(key, it, limit)
 	if not info then return nil end
 	return info.high < limit or nil
 end
-function X.TrendsSlowForget() for k in pairs(slowCache) do slowCache[k] = nil end fullSet.stamp = nil end
+-- (a new table: emptying the old one would keep its size)
+function X.TrendsSlowForget() slowCache = setmetatable({}, {__mode = "k"}) fullSet.stamp = nil end
+-- let go a while after the window closed (UI.lua): about 6 MB on a big auction house; worked out again in the jobs
+if X.UI and X.UI.OnFree then X.UI.OnFree(X.TrendsSlowForget) end
 -- a green "of ... Wrath" / "of ... Protection" item: since those bonuses have a record of their own ("id:family", and
 -- every other bonus is in the plain record: X.KeyFromLink, Data.lua), by the key's family number alone (X.SplitBonus)
 local function wrathOrProtection(key, it)
