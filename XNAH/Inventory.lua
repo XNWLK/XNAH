@@ -50,10 +50,24 @@ local function me()
 end
 X.InventoryMe = me
 
+-- the net worth point (X.RecordWorth prices every item of every character): 3 s after a change, but at most once in
+-- WORTH_EVERY seconds (bags change all the time while you play: loot, vendor, crafting); a change still waiting is
+-- written at logout. worthDirty = something changed since the last point.
+local WORTH_EVERY = 300
+local worthAt, worthDirty = -WORTH_EVERY, false
 local function changed()
 	ownedCache = {}
+	worthDirty = true
 	X.Fire("XNAH_INVENTORY")
-	X.Debounce("xnah-worth", 3, function() X.RecordWorth() end)
+	local wait = math.max(3, worthAt + WORTH_EVERY - GetTime())
+	X.Debounce("xnah-worth", wait, function() if worthDirty then X.RecordWorth() end end)
+end
+-- the same counts (and soulbound marks) as before? then nothing changed
+local function sameCounts(a, b)
+	if type(a) ~= "table" or type(b) ~= "table" then return false end
+	for k, v in pairs(a) do if b[k] ~= v then return false end end
+	for k in pairs(b) do if a[k] == nil then return false end end
+	return true
 end
 
 -- [[ reading containers ]] in slices; done(items, bound, anySlots)
@@ -100,11 +114,13 @@ end
 local function scanBags()
 	readBags(BAGS, "xnah-bags", function(items, bound)
 		local c = me()
+		local oldBags, oldBound = c.bags, c.bound
 		c.bags = items
 		mergeBound(c, bound, c.bank, nil)
 		c.bagsAt = X.Now()
 		c.at = c.bagsAt
-		changed()
+		-- (BAG_UPDATE_DELAYED comes after every move in the bags: only a real change is told and priced)
+		if not (sameCounts(oldBags, c.bags) and sameCounts(oldBound, c.bound)) then changed() end
 	end)
 end
 local function scanBank()
@@ -244,6 +260,8 @@ X.On("PLAYER_LOGOUT", function()
 	if not X.db then return end
 	local c = me()
 	c.seen = X.Now()
+	-- a net worth point still waiting (the 5-minute wait above): written now (one pricing of every item, done once)
+	if worthDirty then X.RecordWorth() end
 end)
 
 X.On("XNAH_LOGIN", function()
@@ -394,12 +412,17 @@ local function setPoint(s, day, value)
 end
 function X.RecordWorth()
 	if not X.db then return end
+	worthAt, worthDirty = GetTime(), false
 	local d = db()
 	local c, k = me()
 	local today = X.Day()
-	d.worth[k] = setPoint(d.worth[k], today, X.CharWorth(c))
+	-- (X.Chars prices every character of this realm, this one too: its row is used, not a second pricing)
+	local rows = X.Chars()
+	local mine
+	for _, row in ipairs(rows) do if row.key == k then mine = row.worth end end
+	d.worth[k] = setPoint(d.worth[k], today, mine or X.CharWorth(c))
 	local total = X.WarbankWorth()
-	for _, row in ipairs(X.Chars()) do total = total + row.worth end
+	for _, row in ipairs(rows) do total = total + row.worth end
 	local rk = realmKey()
 	d.worthTotal[rk] = setPoint(d.worthTotal[rk], today, total)
 	X.RecordGoldHistory()

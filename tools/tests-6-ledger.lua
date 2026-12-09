@@ -230,7 +230,7 @@ T.scene("wealth: net worth with bound items, bank, account bank, mail and auctio
 	W.advance(2)
 	T.check("gold updated", X.Chars()[1].gold, 150000)
 	-- net worth history: today's point
-	W.advance(5)
+	W.advance(300) -- the worth point is written at most every 5 minutes (and at logout)
 	local h = X.WorthHistory(nil)
 	T.check("one point of total worth", #h, 1)
 	T.near("total worth includes the account bank", h[1] and h[1][2], 150000 + 1900 + 4030 + 285 + 3475 + 1900 + 950)

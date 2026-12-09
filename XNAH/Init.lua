@@ -102,17 +102,47 @@ function X.After(seconds, fn)
 		if not ok then onError(err) end
 	end)
 end
--- runs fn once, `seconds` after the last call with the same key
+-- runs fn once, `seconds` after the last call with the same key (the fn of that last call). One timer per key: a call
+-- while one waits only moves the time (XNAH_SCAN fires every frame of a scan - no new timer and closures each time);
+-- the timer, when it comes too early, waits again for the rest. A shorter wait than the one pending gets its own timer.
 local debounce = {}
-function X.Debounce(key, seconds, fn)
-	local token = {}
-	debounce[key] = token
-	X.After(seconds, function()
-		if debounce[key] == token then
-			debounce[key] = nil
-			fn()
-		end
+local function debounceTimer(key, e, seconds)
+	e.gen = e.gen + 1
+	e.due = GetTime() + seconds
+	local gen = e.gen
+	C_Timer.After(seconds, function()
+		if debounce[key] ~= e or e.gen ~= gen then return end -- (run already, or a newer timer took over)
+		local left = e.at - GetTime()
+		if left > 0.0005 then debounceTimer(key, e, left) return end
+		debounce[key] = nil
+		local ok, err = pcall(e.fn)
+		if not ok then onError(err) end
 	end)
+end
+function X.Debounce(key, seconds, fn)
+	local now = GetTime()
+	local e = debounce[key]
+	if not e then
+		e = {gen = 0}
+		debounce[key] = e
+	end
+	e.at, e.fn = now + seconds, fn
+	if not e.due or e.at < e.due - 0.0005 then debounceTimer(key, e, seconds) end
+end
+-- [[ a little per frame, by the clock ]] work(n) does up to n more and returns true when everything is done. In the game
+-- (debugprofilestop, a millisecond clock) one frame works `piece` at a time until X.FRAME_MS went by, but at least
+-- `least` (so a long job still ends in good time on a slow computer) and at most `most`; without that clock (the
+-- test stand-in) exactly `slice`. -> true when done.
+X.FRAME_MS = 7
+function X.InFrame(work, slice, piece, least, most)
+	local ms = debugprofilestop
+	if not ms then return work(slice) end
+	local t0, n = ms(), 0
+	repeat
+		if work(piece) then return true end
+		n = n + piece
+	until n >= most or (n >= least and ms() - t0 >= X.FRAME_MS)
+	return false
 end
 -- long jobs run a slice per frame so the game never stalls ("script ran too long"): step() returns true when done
 local jobs = {}

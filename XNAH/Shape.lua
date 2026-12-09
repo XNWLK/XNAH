@@ -17,7 +17,8 @@ local WALL_MIN = 3       -- ... and at least 3 units (a single listing of one is
 local RESET_UNDER = 0.80 -- reset: listings under 80% of the usual price
 local RESET_DAYS = 5     -- ... only when they sell again within 5 days (known sales speed)
 local KEEP = 3 * 86400
-local SLICE = 4000
+local SLICE = 4000 -- listings a frame in the stand-in; the game by the clock (X.InFrame): {piece, at least, at most}
+local SLICE_CLOCK = {500, 1000, 40000}
 
 local function store()
 	local r = X.Realm()
@@ -70,19 +71,10 @@ X.On("XNAH_FULLSCAN", function(rows, t, seen)
 	local sh = store()
 	local k = 0
 	local pruned = false
-	X.Job("shape", function()
-		if not pruned then
-			-- old entries go first (and the cheap parts of every entry this scan does not set again)
-			for key, e in pairs(sh) do
-				if (e.ts or 0) < t - KEEP then e.sellers, e.top, e.ts = nil, nil, nil end
-				if (e.t or 0) < t - KEEP then e.wall, e.reset = nil, nil end
-				if not e.wall and not e.reset and not e.sellers then sh[key] = nil end
-			end
-			pruned = true
-			return false
-		end
+	-- items until about `count` listings were looked at
+	local function shapeSome(count)
 		local budget = 0
-		while k < #keys and budget < SLICE do
+		while k < #keys and budget < count do
 			k = k + 1
 			local key = keys[k]
 			local r = rows[key]
@@ -102,6 +94,19 @@ X.On("XNAH_FULLSCAN", function(rows, t, seen)
 			end
 		end
 		return k >= #keys
+	end
+	X.Job("shape", function()
+		if not pruned then
+			-- old entries go first (and the cheap parts of every entry this scan does not set again)
+			for key, e in pairs(sh) do
+				if (e.ts or 0) < t - KEEP then e.sellers, e.top, e.ts = nil, nil, nil end
+				if (e.t or 0) < t - KEEP then e.wall, e.reset = nil, nil end
+				if not e.wall and not e.reset and not e.sellers then sh[key] = nil end
+			end
+			pruned = true
+			return false
+		end
+		return X.InFrame(shapeSome, SLICE, SLICE_CLOCK[1], SLICE_CLOCK[2], SLICE_CLOCK[3])
 	end, function()
 		X.Fire("XNAH_ANALYSIS")
 	end)
@@ -159,10 +164,11 @@ X.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
 	if not X.Try(C_AuctionHouse.HasFullItemSearchResults, itemKey) then return end
 	local n = X.Try(C_AuctionHouse.GetNumItemSearchResults, itemKey) or 0
 	local byKey = {}
+	local rows, rowKeys = X.ItemSearchRows(itemKey, n) -- (read once for every part of XNAH, Scan.lua)
 	for i = 1, n do
-		local r = X.Try(C_AuctionHouse.GetItemSearchResultInfo, itemKey, i)
+		local r = rows[i]
 		if r then
-			local key = X.KeyOfSearchRow and X.KeyOfSearchRow(r, itemKey) -- (one random bonus searched: its own key)
+			local key = rowKeys[i] -- (one random bonus searched: its own key)
 			if key then
 				byKey[key] = byKey[key] or {}
 				table.insert(byKey[key], r)
@@ -178,8 +184,9 @@ X.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(itemID)
 	if not X.Try(C_AuctionHouse.HasFullCommoditySearchResults, itemID) then return end
 	local n = X.Try(C_AuctionHouse.GetNumCommoditySearchResults, itemID) or 0
 	local list = {}
+	local rows = X.CommoditySearchRows(itemID, n) -- (read once for every part of XNAH, Scan.lua)
 	for i = 1, n do
-		local r = X.Try(C_AuctionHouse.GetCommoditySearchResultInfo, itemID, i)
+		local r = rows[i]
 		if r then list[#list + 1] = r end
 	end
 	setSellers(tostring(itemID), countSellers(list))
