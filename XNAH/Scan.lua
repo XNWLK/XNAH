@@ -9,7 +9,13 @@ local ADDON, X = ...
 
 X.FULL_COOLDOWN = 15 * 60
 X.scan = {state = "idle"} -- idle / waiting / reading / loading / saving / items
+-- rows a frame: the stand-in (no millisecond clock) exactly READ_SLICE / SAVE_SLICE; the game by the clock (X.InFrame,
+-- about X.FRAME_MS a frame): {piece, at least, at most}
 local READ_SLICE, SAVE_SLICE = 800, 400
+local READ_CLOCK = {100, 200, 6000}  -- auctions read
+local SAVE_CLOCK = {25, 50, 2000}    -- items saved (a market value, the history points)
+local GONE_CLOCK = {50, 100, 4000}   -- items marked sold out
+local PACK_CLOCK = {50, 100, 5000}   -- items packed
 
 -- price of one when a buyout is for the whole auction (all `count` of it).
 -- NOT for the game's item search results (one row per auction, ITEM_SEARCH_RESULTS_UPDATED): their buyoutAmount is
@@ -233,10 +239,9 @@ X.On("REPLICATE_ITEM_LIST_UPDATE", function()
 	X.Realm().lastFull = X.Now()
 	setState("reading", "Reading " .. X.Num(n) .. " auctions ...")
 	local i = 0
-	X.Job("read", function()
-		if X.scan.token ~= token then return true end
-		-- the list is read from 0 to n: retail counts from 0, and an empty row at either end is skipped (Forever unverified)
-		local stop = math.min(n + 1, i + READ_SLICE)
+	-- the list is read from 0 to n: retail counts from 0, and an empty row at either end is skipped (Forever unverified)
+	local function readSome(count)
+		local stop = math.min(n + 1, i + count)
 		while i < stop do
 			if not readRow(i, s.rows, s.seen) then
 				s.missing[#s.missing + 1] = i
@@ -248,10 +253,15 @@ X.On("REPLICATE_ITEM_LIST_UPDATE", function()
 			end
 			i = i + 1
 		end
+		return i > n
+	end
+	X.Job("read", function()
+		if X.scan.token ~= token then return true end
+		local done = X.InFrame(readSome, READ_SLICE, READ_CLOCK[1], READ_CLOCK[2], READ_CLOCK[3])
 		s.done = math.min(i, n)
 		X.scan.text = "Reading auctions: " .. X.Num(math.min(i, n)) .. " / " .. X.Num(n)
 		X.Fire("XNAH_SCAN")
-		return i > n
+		return done
 	end, function()
 		if X.scan.token ~= token then return end
 		X.ScanLoadMissing(token, 1)
@@ -265,11 +275,14 @@ function X.ScanLoadMissing(token, try)
 		if #s.missing > 0 then X.Debug(#s.missing .. " auctions read without their item details (never loaded)") end
 		s.skipped = #s.missing
 		local k = 0
-		X.Job("forced", function()
-			if X.scan.token ~= token then return true end
-			local stop = math.min(#s.missing, k + SAVE_SLICE)
+		local function forceSome(count)
+			local stop = math.min(#s.missing, k + count)
 			while k < stop do k = k + 1 readRow(s.missing[k], s.rows, s.seen, true) end
 			return k >= #s.missing
+		end
+		X.Job("forced", function()
+			if X.scan.token ~= token then return true end
+			return X.InFrame(forceSome, SAVE_SLICE, READ_CLOCK[1], READ_CLOCK[2], READ_CLOCK[3])
 		end, function()
 			if X.scan.token == token then X.ScanSave(token) end
 		end)
@@ -279,15 +292,18 @@ function X.ScanLoadMissing(token, try)
 	X.After(try == 1 and 1 or 2, function()
 		if X.scan.token ~= token then return end
 		local still, k = {}, 0
-		X.Job("retry", function()
-			if X.scan.token ~= token then return true end
-			local stop = math.min(#s.missing, k + SAVE_SLICE)
+		local function retrySome(count)
+			local stop = math.min(#s.missing, k + count)
 			while k < stop do
 				k = k + 1
 				local i = s.missing[k]
 				if not readRow(i, s.rows, s.seen) then still[#still + 1] = i end
 			end
 			return k >= #s.missing
+		end
+		X.Job("retry", function()
+			if X.scan.token ~= token then return true end
+			return X.InFrame(retrySome, SAVE_SLICE, READ_CLOCK[1], READ_CLOCK[2], READ_CLOCK[3])
 		end, function()
 			if X.scan.token ~= token then return end
 			s.missing = still
@@ -305,10 +321,8 @@ function X.ScanSave(token)
 	local gone, g = nil, 0
 	-- the whole auction house: copper of every buyout listed, items listed, different sellers (names, when given)
 	local gold, units, everyone, nSellers = 0, 0, {}, 0
-	X.Job("save", function()
-		if X.scan.token ~= token then return true end
-		if not gone then
-			local stop = math.min(#s.seen, k + SAVE_SLICE)
+	local function saveSome(count)
+			local stop = math.min(#s.seen, k + count)
 			while k < stop do
 				k = k + 1
 				local key = s.seen[k]
@@ -329,18 +343,26 @@ function X.ScanSave(token)
 				local all = (qty or 0) + r.bidOnly
 				if sellers > 0 and all > 0 then X.RecordSellers(key, t, sellers, top / all, topName) end
 			end
-			if k >= #s.seen then
-				gone = {}
-				for key in pairs(X.Items()) do if not seenSet[key] then gone[#gone + 1] = key end end
-			end
-			return false
-		end
-		local stop = math.min(#gone, g + SAVE_SLICE)
+			return k >= #s.seen
+	end
+	local function goneSome(count)
+		local stop = math.min(#gone, g + count)
 		while g < stop do
 			g = g + 1
 			X.RecordGone(gone[g], t)
 		end
 		return g >= #gone
+	end
+	X.Job("save", function()
+		if X.scan.token ~= token then return true end
+		if not gone then
+			if X.InFrame(saveSome, SAVE_SLICE, SAVE_CLOCK[1], SAVE_CLOCK[2], SAVE_CLOCK[3]) then
+				gone = {}
+				for key in pairs(X.Items()) do if not seenSet[key] then gone[#gone + 1] = key end end
+			end
+			return false
+		end
+		return X.InFrame(goneSome, SAVE_SLICE, GONE_CLOCK[1], GONE_CLOCK[2], GONE_CLOCK[3])
 	end, function()
 		if X.scan.token ~= token then return end
 		-- for the price check: both readings of every item sold in stacks
@@ -382,27 +404,46 @@ function X.Observe(key, t, min, qty, name, quality)
 	it.cur.sellers = prev and prev.sellers
 end
 
-local function onBrowse()
-	if X.scan.state ~= "idle" and X.scan.state ~= "items" then return end
-	local results = X.Try(C_AuctionHouse.GetBrowseResults)
-	if not results then return end
-	local t = X.Now()
-	for _, r in ipairs(results) do
-		local key = keyOf(r.itemKey)
-		if key and r.minPrice and r.minPrice > 0 then
-			local info = X.Try(C_AuctionHouse.GetItemKeyInfo, r.itemKey)
-			local name = info and X.Plain(info.itemName)
-			if name == "" then name = nil end
-			-- (a bonus filed under the plain item: that record gets the base name, not this bonus's)
-			name = X.RecordName(key, name, hasBonus(r.itemKey))
-			X.Observe(key, t, r.minPrice, r.totalQuantity, name, info and info.quality)
-			keyName(key, info, r.itemKey) -- (a Wrath / Protection record: its name later when there is none yet; the ending learned)
-		end
-	end
-	X.Debounce("browse", 0.5, function() X.Fire("XNAH_PRICES") end)
+-- one row of the game's list. Not again when the item was recorded this minute at the same lowest price and quantity:
+-- the game hands the list over again (more rows added as you scroll, a refresh), and each extra record of the same
+-- listing counted once more in the day's averages (the day point's n).
+local function browseRow(r, t)
+	local key = keyOf(r.itemKey)
+	if not (key and r.minPrice and r.minPrice > 0) then return end
+	local it = X.Items()[key]
+	local cur = it and it.cur
+	if cur and cur.t and math.floor(cur.t / 60) == math.floor(t / 60) and cur.min == r.minPrice
+		and cur.qty == r.totalQuantity and it.n and it.n ~= "" then return end
+	local info = X.Try(C_AuctionHouse.GetItemKeyInfo, r.itemKey)
+	local name = info and X.Plain(info.itemName)
+	if name == "" then name = nil end
+	-- (a bonus filed under the plain item: that record gets the base name, not this bonus's)
+	name = X.RecordName(key, name, hasBonus(r.itemKey))
+	X.Observe(key, t, r.minPrice, r.totalQuantity, name, info and info.quality)
+	keyName(key, info, r.itemKey) -- (a Wrath / Protection record: its name later when there is none yet; the ending learned)
 end
-X.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", onBrowse)
-X.On("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", onBrowse)
+local BROWSE_SLICE, BROWSE_CLOCK = 100, {20, 40, 2000} -- rows a frame (see READ_SLICE)
+-- added = the rows AUCTION_HOUSE_BROWSE_RESULTS_ADDED brings (only those; GetBrowseResults gives every row so far)
+local function onBrowse(added)
+	if X.scan.state ~= "idle" and X.scan.state ~= "items" then return end
+	local results = type(added) == "table" and added or X.Try(C_AuctionHouse.GetBrowseResults)
+	if type(results) ~= "table" then return end
+	local t, i = X.Now(), 0
+	local function some(count)
+		local stop = math.min(#results, i + count)
+		while i < stop do
+			i = i + 1
+			if type(results[i]) == "table" then browseRow(results[i], t) end
+		end
+		return i >= #results
+	end
+	local function finish() X.Debounce("browse", 0.5, function() X.Fire("XNAH_PRICES") end) end
+	-- a long list: the rest a little per frame
+	if X.InFrame(some, BROWSE_SLICE, BROWSE_CLOCK[1], BROWSE_CLOCK[2], BROWSE_CLOCK[3]) then finish() return end
+	X.Job("browse", function() return X.InFrame(some, BROWSE_SLICE, BROWSE_CLOCK[1], BROWSE_CLOCK[2], BROWSE_CLOCK[3]) end, finish)
+end
+X.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", function() onBrowse(nil) end)
+X.On("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", function(added) onBrowse(added) end)
 
 -- the full list of one item: both kinds of list give the price of ONE directly (stackable "commodity" items as
 -- unitPrice, other items one row per auction with buyoutAmount = the price of one of that auction)
@@ -418,15 +459,43 @@ local function recordList(key, list, name, quality)
 	X.Debounce("search", 0.3, function() X.Fire("XNAH_PRICES") end)
 	return it
 end
+-- [[ the rows of one search, read once ]] four parts of XNAH look at every row of the same search answer (prices here,
+-- Buy.lua, Sellers.lua, Shape.lua), and the game makes a new table for each row at each call. So the rows (and each
+-- row's key, X.KeyOfSearchRow) are read once per event and handed to all: rows[i] = the row or false, keys[i] = its key
+-- or false. The readers never change them. Forgotten as each new event starts (these two handlers come first).
+local searchRows -- {kind, what, n, rows, keys}
+X.On("ITEM_SEARCH_RESULTS_UPDATED", function() searchRows = nil end)
+X.On("COMMODITY_SEARCH_RESULTS_UPDATED", function() searchRows = nil end)
+function X.ItemSearchRows(itemKey, n)
+	local s = searchRows
+	if s and s.kind == "item" and rawequal(s.what, itemKey) and s.n == n then return s.rows, s.keys end
+	local rows, keys = {}, {}
+	for i = 1, n do
+		local r = X.Try(C_AuctionHouse.GetItemSearchResultInfo, itemKey, i)
+		rows[i] = r or false
+		keys[i] = r and X.KeyOfSearchRow(r, itemKey) or false
+	end
+	searchRows = {kind = "item", what = itemKey, n = n, rows = rows, keys = keys}
+	return rows, keys
+end
+function X.CommoditySearchRows(itemID, n)
+	local s = searchRows
+	if s and s.kind == "commodity" and s.what == itemID and s.n == n then return s.rows end
+	local rows = {}
+	for i = 1, n do rows[i] = X.Try(C_AuctionHouse.GetCommoditySearchResultInfo, itemID, i) or false end
+	searchRows = {kind = "commodity", what = itemID, n = n, rows = rows}
+	return rows
+end
 X.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
 	if type(itemKey) ~= "table" then return end
 	if not X.Try(C_AuctionHouse.HasFullItemSearchResults, itemKey) then return end -- wait for the whole list
 	local n = X.Try(C_AuctionHouse.GetNumItemSearchResults, itemKey) or 0
 	local byKey, names, bonus = {}, {}, {}
+	local rows, rowKeys = X.ItemSearchRows(itemKey, n)
 	for i = 1, n do
-		local r = X.Try(C_AuctionHouse.GetItemSearchResultInfo, itemKey, i)
+		local r = rows[i]
 		if r and r.buyoutAmount and r.buyoutAmount > 0 then
-			local key = X.KeyOfSearchRow(r, itemKey)
+			local key = rowKeys[i] or nil
 			byKey[key] = byKey[key] or {}
 			-- the buyout here is the price of ONE, also when the auction is a stack (never divide it by the quantity)
 			table.insert(byKey[key], {r.buyoutAmount, r.quantity or 1})
@@ -457,8 +526,9 @@ X.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(itemID)
 	if not X.Try(C_AuctionHouse.HasFullCommoditySearchResults, itemID) then return end
 	local n = X.Try(C_AuctionHouse.GetNumCommoditySearchResults, itemID) or 0
 	local list = {}
+	local rows = X.CommoditySearchRows(itemID, n)
 	for i = 1, n do
-		local r = X.Try(C_AuctionHouse.GetCommoditySearchResultInfo, itemID, i)
+		local r = rows[i]
 		if r and r.unitPrice and r.unitPrice > 0 then list[#list + 1] = {r.unitPrice, r.quantity or 1} end
 	end
 	local key = tostring(itemID)
@@ -771,10 +841,13 @@ end
 -- the game has an item now: its name and quality go to every key of that item (random bonus items keep the base name
 -- until a link with the full name is seen)
 function X.NameLoaded(id, quiet)
-	local name, link, q = X.Try(C_Item.GetItemInfo, id)
-	if not name or name == "" then return end
+	-- (the game sends this for every item anything loads: nothing to do when the item is named already, its quality
+	-- was checked this session and nothing waits for it)
 	local items = X.Items()
 	local base = items[tostring(id)]
+	if X.qualityOK[id] and not X.nameWanted[id] and (not base or (base.n and base.n ~= "")) then return end
+	local name, link, q = X.Try(C_Item.GetItemInfo, id)
+	if not name or name == "" then return end
 	local changed = false
 	if base and (not base.n or base.n == "") then base.n = name changed = true end
 	-- the game's quality wins (also for the "id:suffix" keys of the same item)
@@ -836,8 +909,8 @@ function X.PackScanRows(rows, seen)
 	local keys = seen
 	if not keys then keys = {} for key in pairs(rows) do keys[#keys + 1] = key end end
 	local i = 0
-	X.Job("pack", function()
-		local stop = math.min(#keys, i + 300)
+	local function packSome(count)
+		local stop = math.min(#keys, i + count)
 		while i < stop do
 			i = i + 1
 			local r = rows[keys[i]]
@@ -848,6 +921,9 @@ function X.PackScanRows(rows, seen)
 			end
 		end
 		return i >= #keys
+	end
+	X.Job("pack", function()
+		return X.InFrame(packSome, 300, PACK_CLOCK[1], PACK_CLOCK[2], PACK_CLOCK[3])
 	end, function() pcall(collectgarbage, "step", 1000) end)
 end
 

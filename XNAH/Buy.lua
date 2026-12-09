@@ -148,8 +148,9 @@ X.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(itemID)
 	if not X.Try(C_AuctionHouse.HasFullCommoditySearchResults, itemID) then return end
 	local n = X.Try(C_AuctionHouse.GetNumCommoditySearchResults, itemID) or 0
 	local offers = {}
+	local rows = X.CommoditySearchRows(itemID, n) -- (read once for every part of XNAH, Scan.lua)
 	for i = 1, n do
-		local r = X.Try(C_AuctionHouse.GetCommoditySearchResultInfo, itemID, i)
+		local r = rows[i]
 		if r and r.unitPrice and r.unitPrice > 0 then
 			local own = r.numOwnerItems or 0
 			if own == 0 and r.containsOwnerItem then own = r.quantity or 0 end
@@ -171,10 +172,11 @@ X.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
 	local main = X.KeyOfItemKey(itemKey)
 	local byKey = {}
 	if main then byKey[main] = {} end
+	local rows, rowKeys = X.ItemSearchRows(itemKey, n) -- (read once for every part of XNAH, Scan.lua)
 	for i = 1, n do
-		local r = X.Try(C_AuctionHouse.GetItemSearchResultInfo, itemKey, i)
+		local r = rows[i]
 		if r and r.buyoutAmount and r.buyoutAmount > 0 then
-			local key = X.KeyOfSearchRow(r, itemKey) or main -- (one random bonus searched: its own key, Scan.lua)
+			local key = rowKeys[i] or main -- (one random bonus searched: its own key, Scan.lua)
 			local count = r.quantity or 1
 			local mine = r.containsOwnerItem == true
 			byKey[key] = byKey[key] or {}

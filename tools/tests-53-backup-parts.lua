@@ -154,6 +154,7 @@ local function computerA()
 	-- a record of another random bonus (only Wrath / Protection have their own): the login steps drop it
 	X.db.realms[X.realmKey].items["13409:14299"] = {id = 13409, n = "Tearfall Bracers of the Owl", q = 2,
 		cur = {t = X.Now(), min = 500, mkt = 500, qty = 1}}
+	X.db.bonusClean = nil -- data from before the clean-up stamp: the login steps clean it
 	local f = openData(X)
 	save(X, f)
 	X = W.reload()

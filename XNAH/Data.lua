@@ -386,19 +386,25 @@ end
 -- A link carries a bonus when it has bonus IDs (Forever) or the old suffix field is set; only then the name's ending
 -- counts, and only for weapons and armour: "Elixir of the Owl" or a fixed-name "... of Shadow Wrath" piece (no bonus in
 -- its link; or its own loaded name is the whole name) stays plain.
+-- (hot: every full-scan row, bags, tooltips) only the link's 1st, 7th and 13th fields are read, by one pattern, no table
+local F13 = "^([^:]*):[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:([^:]*):[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:([^:]*)"
+local F7 = "^([^:]*):[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:([^:]*)"
 function X.KeyFromLink(link)
 	if type(link) ~= "string" then return nil end
 	local body = link:match("item:([%-%d:]+)")
 	if not body then return nil end
-	local fields = {}
-	for f in (body .. ":"):gmatch("([^:]*):") do fields[#fields + 1] = f end
-	local id = tonumber(fields[1])
+	local f1, f7, f13 = body:match(F13)
+	if not f1 then
+		f1, f7 = body:match(F7)
+		if not f1 then f1 = body:match("^[^:]*") end
+	end
+	local id = tonumber(f1)
 	if not id then return nil end
 	local plain = tostring(id)
-	local suffix = tonumber(fields[7] or "")
+	local suffix = tonumber(f7 or "")
 	if suffix == 0 then suffix = nil end
 	if suffix and X.SplitBonus(suffix) then return id .. ":" .. suffix, true end
-	local bonuses = tonumber(fields[13] or "")
+	local bonuses = tonumber(f13 or "")
 	if not suffix and not (bonuses and bonuses > 0) then return plain, false end
 	if not X.IsGear(id) then return plain, false end
 	local name = link:match("|h%[(.-)%]|h")
@@ -428,7 +434,12 @@ function X.Item(key, create)
 	if not it and create then
 		it = {id = X.KeyID(key)}
 		items[key] = it
-		if tostring(key):find(":", 1, true) then X.suffixIndex = nil end -- a new random-bonus key
+		-- a new random-bonus key: added to the index of X.SuffixKeys (when there is one for these items)
+		if X.suffixIndex and X.suffixIndexOf == items and it.id and tostring(key):find(":", 1, true) then
+			local list = X.suffixIndex[it.id]
+			if not list then list = {} X.suffixIndex[it.id] = list end
+			if not X.Contains(list, key) then list[#list + 1] = key end -- (a record removed and made again)
+		end
 	end
 	return it
 end
@@ -440,17 +451,20 @@ function X.CheckQuality(it)
 	local q = X.Try(C_Item.GetItemQualityByID, it.id)
 	if q then it.q, it.qk = q, 1 X.qualityOK[it.id] = true end
 end
--- the random-bonus keys of an item ("15210:-19", ...): built in one pass per session, cheap afterwards
+-- the random-bonus keys of an item ("15210:-19", ...): built in one pass per session (and again for another realm's
+-- items, or after X.suffixIndex = nil: a slim down, a load, the bonus cleanup), cheap afterwards. A new "id:family"
+-- record is added to it by X.Item; a key whose record went away may stay listed (users look the record up).
 function X.SuffixKeys(id)
-	if not X.suffixIndex then
+	local items = X.Items()
+	if not X.suffixIndex or X.suffixIndexOf ~= items then
 		local index = {}
-		for key, it in pairs(X.Items()) do
+		for key, it in pairs(items) do
 			if it.id and key:find(":", 1, true) then
 				index[it.id] = index[it.id] or {}
 				table.insert(index[it.id], key)
 			end
 		end
-		X.suffixIndex = index
+		X.suffixIndex, X.suffixIndexOf = index, items
 	end
 	return X.suffixIndex[id]
 end
@@ -588,6 +602,54 @@ local function crazy(v, m)
 	return v > m * f or v < m / f
 end
 X.CrazyPrice = crazy
+-- is v crazy against the last scans of a history text h? The middle of the values (market value, else lowest price) of
+-- its last 9 points, from the points that lie whole within its last 400 characters; needs 3 such values. Read with
+-- patterns where they stand (a full scan records thousands of items: no table per point; two small tables reused).
+local TAIL, TAIL_POINTS = 400, 9
+local POINT_BC = "^[^,;]*,([^,;]*),([^,;]*),[^,;]*,?[^,;]*" -- fields 2 and 3 of a point "a,b,c,d,e" (or "a,b,c,d")
+local ringB, ringC, vals = {}, {}, {}
+local function crazyTail(h, v)
+	local len = #h
+	local pos = 1
+	if len > TAIL then
+		pos = len - TAIL + 1
+		local cut = h:find(";", pos, true)
+		if cut then pos = cut + 1 end -- (the first point there may be cut: not used)
+	end
+	-- every point from pos on; the last TAIL_POINTS whole ones kept in a ring (b, c as text)
+	local n = 0
+	while pos <= len do
+		local semi = h:find(";", pos, true)
+		local stop = semi and semi - 1 or len
+		if stop >= pos then
+			local _, e, b, c = h:find(POINT_BC, pos)
+			if e == stop then
+				n = n + 1
+				local slot = (n - 1) % TAIL_POINTS + 1
+				ringB[slot], ringC[slot] = b, c
+			end
+		end
+		if not semi then break end
+		pos = semi + 1
+	end
+	local m = 0
+	for i = math.max(1, n - TAIL_POINTS + 1), n do
+		local slot = (i - 1) % TAIL_POINTS + 1
+		local pv = n36(ringC[slot]) or n36(ringB[slot])
+		if pv then
+			-- (insertion sort: at most 9 values)
+			local j = m
+			while j > 0 and vals[j] > pv do vals[j + 1] = vals[j] j = j - 1 end
+			vals[j + 1] = pv
+			m = m + 1
+		end
+	end
+	if m < 3 then return false end
+	local mid
+	if m % 2 == 1 then mid = vals[(m + 1) / 2] else mid = (vals[m / 2] + vals[m / 2 + 1]) / 2 end
+	return crazy(v, mid)
+end
+X.CrazyTail = crazyTail -- (tests)
 
 -- [[ recording prices ]]
 -- one observation of an item: min (lowest price of one), mkt (market value of one), qty (how many listed),
@@ -602,26 +664,12 @@ function X.Record(key, t, min, mkt, qty, auc, name, quality)
 	local S = X.S()
 	-- a crazy price (far off the middle of the last scans) stays out of the history - unless 3 scans in a row say so
 	local v = mkt or min
-	if v and it.h and it.h ~= "" then
-		-- only the end of the text: the last scans (a full scan records thousands of items - no full unpacking)
-		local tailText = it.h
-		if #tailText > 400 then
-			tailText = tailText:sub(-400)
-			local cut = tailText:find(";", 1, true)
-			tailText = cut and tailText:sub(cut + 1) or tailText
-		end
-		local recent = {}
-		local pts = unpackPoints(tailText)
-		for i = #pts, math.max(1, #pts - 8), -1 do
-			local pv = pts[i][3] or pts[i][2]
-			if pv then recent[#recent + 1] = pv end
-		end
-		if #recent >= 3 and crazy(v, median(recent)) then
-			it.ox = (it.ox or 0) + 1
-			if it.ox < 3 then
-				X.statsCache[it] = nil
-				return it
-			end
+	-- (only the end of the text: the last scans - a full scan records thousands of items, no unpacking)
+	if v and it.h and it.h ~= "" and crazyTail(it.h, v) then
+		it.ox = (it.ox or 0) + 1
+		if it.ox < 3 then
+			X.statsCache[it] = nil
+			return it
 		end
 	end
 	it.ox = nil
@@ -921,42 +969,78 @@ end
 -- units always count, more up to 30% while the price does not jump (over 20% above the one before); then units more
 -- than 1.5 standard deviations off that average are dropped and the rest averaged again. One cheap or silly listing
 -- moves it little, a wall of units at one price moves it a lot - like a buyer working through the cheapest offers.
+-- (a full scan works out ~17,000 of these: no table per listing; the sort without a Lua call per comparison when it can)
+local function byPrice(a, b) return a[1] < b[1] end
+local sortMap, sortNums, takes = {}, {}, {}
+-- list sorted by price, cheapest first, in place. All prices different (most lists): a plain sort of the numbers gives
+-- the one right order. Equal prices: the sort with a comparison, exactly as before (the same order of equal listings).
+local function sortByPrice(list)
+	local n = #list
+	if n < 2 then return end
+	if n == 2 then
+		if list[2][1] < list[1][1] then list[1], list[2] = list[2], list[1] end -- (what table.sort does with two)
+		return
+	end
+	local k, distinct = 0, true
+	for i = 1, n do
+		local p = list[i][1]
+		if type(p) ~= "number" or p ~= p or sortMap[p] ~= nil then distinct = false break end
+		sortMap[p] = list[i]
+		k = k + 1
+		sortNums[k] = p
+	end
+	if distinct then
+		table.sort(sortNums)
+		for i = 1, n do list[i] = sortMap[sortNums[i]] end
+	end
+	for i = 1, k do sortMap[sortNums[i]] = nil sortNums[i] = nil end
+	if not distinct then table.sort(list, byPrice) end
+end
+X.SortByPrice = sortByPrice -- (tests)
 function X.MarketValue(list)
 	if not list or #list == 0 then return nil end
-	table.sort(list, function(a, b) return a[1] < b[1] end)
+	sortByPrice(list)
 	local total = 0
 	for i = 1, #list do total = total + list[i][2] end
 	if total <= 0 then return nil end
 	-- at least 3 units (when there are that many), so one odd listing alone never is the market
 	local lo, hi = math.max(math.min(3, total), total * 0.15), math.max(math.min(3, total), total * 0.30)
-	local taken, n, prev = {}, 0, nil
+	-- the cheapest listings: list[1 .. m], takes[i] units of each
+	local m, n, prev = 0, 0, nil
 	for i = 1, #list do
 		local price, count = list[i][1], list[i][2]
 		if n >= lo and (n >= hi or (prev and price > prev * 1.2)) then break end
 		-- never more than up to the 30% mark (a huge listing counts only in part)
 		local take = math.min(count, math.max(1, math.ceil(hi - n)))
-		taken[#taken + 1] = {price, take}
+		m = m + 1
+		takes[m] = take
 		n = n + take
 		prev = price
 	end
 	-- units under half the middle price of those taken are dropped (a listing at a silly low price)
-	local median, c = taken[#taken][1], 0
-	for _, u in ipairs(taken) do
-		c = c + u[2]
-		if c >= n / 2 then median = u[1] break end
+	local median, c = list[m][1], 0
+	for i = 1, m do
+		c = c + takes[i]
+		if c >= n / 2 then median = list[i][1] break end
 	end
-	local used, sum = {}, 0
+	local floor = median * 0.5
+	local sum = 0
 	n = 0
-	for _, u in ipairs(taken) do
-		if u[1] >= median * 0.5 then used[#used + 1] = u n = n + u[2] sum = sum + u[1] * u[2] end
+	for i = 1, m do
+		local p = list[i][1]
+		if p >= floor then n = n + takes[i] sum = sum + p * takes[i] end
 	end
 	local mean = sum / n
 	local var = 0
-	for _, u in ipairs(used) do var = var + (u[1] - mean) ^ 2 * u[2] end
+	for i = 1, m do
+		local p = list[i][1]
+		if p >= floor then var = var + (p - mean) ^ 2 * takes[i] end
+	end
 	local sd = math.sqrt(var / n)
 	local s2, n2 = 0, 0
-	for _, u in ipairs(used) do
-		if math.abs(u[1] - mean) <= 1.5 * sd + 0.5 then s2 = s2 + u[1] * u[2] n2 = n2 + u[2] end
+	for i = 1, m do
+		local p = list[i][1]
+		if p >= floor and math.abs(p - mean) <= 1.5 * sd + 0.5 then s2 = s2 + p * takes[i] n2 = n2 + takes[i] end
 	end
 	local mkt = n2 > 0 and s2 / n2 or mean
 	return list[1][1], X.Round(mkt), total, #list
@@ -1443,9 +1527,22 @@ local function nameCandidates(r, siblings)
 	end
 	r.bonusNames = next(list) and list or nil
 end
--- (a) at every login (X.InitDB); the name lists the first time. -> the counts of this run
-function X.CleanBonuses(db)
+-- (a) runs at a login (X.InitDB) only when something can have brought such records or references in: the first time,
+-- after Sync accounts merged other accounts' data (it writes XNAHDB.sync.at), after Load data (XNAHDB.backupLoad.t), or a
+-- saved file of an older XNAH (no stamp). XNAH itself never makes other-bonus keys (X.KeyOfItemKey / X.KeyFromLink).
+-- XNAHDB.bonusClean = the stamp of the last run (walking every item, the ledger and every character took ~100 ms of
+-- every login). force = run anyway. The name lists the first time. -> the counts of this run, and whether it ran
+local BONUS_CLEAN_V = 1
+local function cleanStamp(db)
+	local sync = type(db.sync) == "table" and db.sync.at or 0
+	local load = type(db.backupLoad) == "table" and db.backupLoad.t or 0
+	return BONUS_CLEAN_V .. ":" .. tostring(sync) .. ":" .. tostring(load)
+end
+X.BonusCleanStamp = cleanStamp -- (tests)
+function X.CleanBonuses(db, force)
 	db = db or X.db
+	local stamp = cleanStamp(db)
+	if not force and db.bonusClean == stamp and (db.bonusSplit or 0) >= BONUS_SPLIT_V then return {}, false end
 	local c = {}
 	local dropped = 0
 	local firstTime = (db.bonusSplit or 0) < BONUS_SPLIT_V
@@ -1465,7 +1562,8 @@ function X.CleanBonuses(db)
 		for k, v in pairs(c) do add(rep, k, v) end
 		X.bonusSplitNew = true
 	end
-	return c
+	db.bonusClean = stamp
+	return c, true
 end
 -- (b) and (c), and the ledger once: needs the game's item classes and base names (asked for; what is not loaded yet
 -- stays on the list). Sliced (X.Job); done(handled, left) at the end.

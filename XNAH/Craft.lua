@@ -122,8 +122,11 @@ function X.KnownBy(rid)
 	return who
 end
 
--- [[ reading the profession window ]]
-local reading = false
+-- [[ reading the profession window ]] when it opens, when its data source changes (another profession, a linked one),
+-- when a recipe is learned - and on TRADE_SKILL_LIST_UPDATE (it comes after every craft and skill-up) only when the
+-- number of recipes or the profession is not the one read last. `force` = one of the first kind is waiting.
+local reading, force = false, false
+local lastRead -- "profession name:recipes:mine" of the last read
 local function readRecipes()
 	if reading then return end
 	if not (C_TradeSkillUI and C_TradeSkillUI.GetAllRecipeIDs) then return end
@@ -136,6 +139,9 @@ local function readRecipes()
 	local mine = not (X.Try(C_TradeSkillUI.IsTradeSkillLinked) or X.Try(C_TradeSkillUI.IsTradeSkillGuild) or X.Try(C_TradeSkillUI.IsNPCCrafting))
 	local prof = X.Try(C_TradeSkillUI.GetBaseProfessionInfo)
 	local profName = prof and prof.professionName ~= "" and prof.professionName or nil
+	local what = tostring(profName) .. ":" .. #ids .. ":" .. tostring(mine)
+	if not force and what == lastRead then return end -- (the same list as read last: a craft, a skill-up)
+	force, lastRead = false, what
 	X.db.known = X.db.known or {}
 	local char = X.CharKey()
 	if mine then X.db.known[char] = X.db.known[char] or {} end
@@ -176,10 +182,11 @@ local function readRecipes()
 		X.Fire("XNAH_RECIPES")
 	end)
 end
-X.On("TRADE_SKILL_SHOW", function() X.Debounce("tradeskill", 1, readRecipes) end)
+local function readAll() force = true X.Debounce("tradeskill", 1, readRecipes) end
+X.On("TRADE_SKILL_SHOW", readAll)
 X.On("TRADE_SKILL_LIST_UPDATE", function() X.Debounce("tradeskill", 1, readRecipes) end)
-X.On("TRADE_SKILL_DATA_SOURCE_CHANGED", function() X.Debounce("tradeskill", 1, readRecipes) end)
-X.On("NEW_RECIPE_LEARNED", function() X.Debounce("tradeskill", 1, readRecipes) end)
+X.On("TRADE_SKILL_DATA_SOURCE_CHANGED", readAll)
+X.On("NEW_RECIPE_LEARNED", readAll)
 
 -- [[ costs ]]
 -- crafts with a waiting time (transmutes, Mooncloth...): a character can make one only now and then, so they are never

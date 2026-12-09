@@ -333,8 +333,10 @@ T.scene("bonus split 51: the cleanup of the saved data, once", function()
 	W.advance(30)
 	local after = part(X.db)
 	T.check("second login: records, names, references and the report as before", after == before, true)
-	-- a Bear record that comes back (Sync accounts with an old account): dropped at the next login
+	-- a Bear record that comes back (Sync accounts with an old account; the sync writes XNAHDB.sync): dropped at the next
+	-- login (tests-58: the cleanup runs only when something can have changed)
 	X.Items()["96101:14302"] = {id = 96101, n = "Tearfall Bracers of the Bear"}
+	X.db.sync = {at = X.Now(), label = "wow1", accounts = {"wow1", "wow2"}}
 	X = W.reload()
 	T.check("a Bear record that came back: dropped", X.Items()["96101:14302"], nil)
 	T.check("report: dropped counts it", X.db.bonusSplitReport.dropped, 3)
