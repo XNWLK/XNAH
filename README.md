@@ -128,10 +128,20 @@ Also:
 ## Several WoW accounts
 
 Each WoW account keeps its own saved data. To see the characters of all your accounts in Your gold, Characters (and share
-their sales, the newest prices and your graph notes), double-click `Sync accounts.cmd` in the XNAH project folder on your PC (from GitHub, not the AddOns folder; needs Node.js). It
-waits until every game window is closed, backs up the files and joins them. Run it again whenever you want the other
-accounts to be up to date. Optional names for the accounts: `private/sync-accounts.json`
-`{"labels": {"ACCOUNTFOLDER": "main"}}`.
+their sales, the newest prices and your graph notes), use the Sync accounts program: `XNAH-Sync-x.y.z.zip` from the
+[releases](https://github.com/XNWLK/XNAH/releases).
+
+1. Install Node.js once (the LTS version).
+2. Unzip `XNAH-Sync-x.y.z.zip` anywhere (not into the AddOns folder).
+3. Close the game and double-click `Sync accounts.cmd`.
+
+It waits until every game window is closed, backs up the files (to `private\backups` in its folder) and joins them.
+If your game is not in `C:\Program Files (x86)\World of Warcraft`, it asks once for its folder. Run it again whenever
+you want the other accounts to be up to date. More in its `READ ME.txt`. Optional names for the accounts:
+`private/sync-accounts.json` `{"labels": {"ACCOUNTFOLDER": "main"}}`.
+
+From a copy of this repository: double-click `Sync accounts.cmd` in its top folder (put the download's `node_modules`
+folder next to it first).
 
 ## Install
 
