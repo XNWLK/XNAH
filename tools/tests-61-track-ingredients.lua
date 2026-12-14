@@ -111,17 +111,70 @@ T.scene("61 track ingredients: 3 levels deep, and the cycle guard", function()
 	T.ok("Ring not tracked", not X.Watched("960500"))
 	added = X.TrackIngredients(966000)
 	T.check("shared material once", keys(added), "960601,960602")
-	-- waiting-time crafts (transmutes) are not a way to get a reagent: no materials from them
-	local plan = X.IngredientsPlan(27832) -- Sageblade (built-in list): Arcanite Bar is a transmute
-	local arcanite
-	for _, e in ipairs(plan and plan.list or {}) do if e.id == 12360 then arcanite = e end end
-	T.ok("Sageblade: Arcanite Bar listed", arcanite ~= nil)
-	T.check("Arcanite Bar: no materials (transmute)", arcanite and arcanite.via, nil)
+	-- a waiting-time craft (a transmute) that is the only recipe for a reagent: its materials come along (Xn, 2026-12-14)
+	local plan = X.IngredientsPlan(27832) -- Sageblade (built-in list): Arcanite Bar is made only by a transmute
+	local arcanite, after = nil, {}
+	for i, e in ipairs(plan and plan.list or {}) do
+		if e.id == 12360 then arcanite = i end
+		if arcanite and i > arcanite and e.depth > plan.list[arcanite].depth then after[e.id] = true end
+	end
+	local a = arcanite and plan.list[arcanite]
+	T.ok("Sageblade: Arcanite Bar listed", a ~= nil)
+	T.check("Arcanite Bar: brings the transmute's materials", a and a.via, 17187)
+	T.check("right after it: Thorium Bar", arcanite and plan.list[arcanite + 1] and plan.list[arcanite + 1].id, 12359)
+	T.ok("and Arcane Crystal", after[12363])
+	T.check("the crafting cost still leaves the transmute out", select(3, X.ReagentCost(12360)), nil)
 	T.ok("Sageblade: Flask of Supreme Power brings its materials", (function()
 		for i, e in ipairs(plan and plan.list or {}) do
 			if e.id == 13512 then return e.via ~= nil and plan.list[i + 1] and plan.list[i + 1].depth == 1 end
 		end
 	end)())
+end)
+
+T.scene("61 track ingredients: a waiting-time craft brings its materials only when no other recipe makes the item", function()
+	local X = W.start()
+	-- Rod <- 2 Glow Bar; Glow Bar is made only by a waiting-time craft (Arcanite Bar style) from Crystal + Bar
+	item(X, 964100, "Rod", 90000)
+	item(X, 964101, "Glow Bar", 5000)
+	item(X, 964102, "Crystal", 10)
+	item(X, 964103, "Plain Bar", 10)
+	recipe(X, 974100, 964100, "Rod", {{964101, 2}})
+	recipe(X, 974101, 964101, "Glow Bar", {{964102, 1}, {964103, 1}})
+	-- Staff <- Moon Bar; Moon Bar: a cheap waiting-time craft (from Crystal) and a dear normal one (from Dear Dust)
+	item(X, 964200, "Staff", 90000)
+	item(X, 964201, "Moon Bar", 5000)
+	item(X, 964202, "Dear Dust", 3000)
+	recipe(X, 974200, 964200, "Staff", {{964201, 1}})
+	recipe(X, 974201, 964201, "Moon Bar the slow way", {{964102, 1}})
+	recipe(X, 974202, 964201, "Moon Bar the normal way", {{964202, 1}})
+	X.CRAFT_COOLDOWNS[974101] = 47
+	X.CRAFT_COOLDOWNS[974201] = 23
+	local cost, miss = X.RecipeCost(974100)
+	local glow, glowHow, glowVia = X.ReagentCost(964101)
+	local plan = X.IngredientsPlan(974100)
+	T.check("waiting-time only: its materials come along", plan and keys((function()
+		local out = {}
+		for _, e in ipairs(plan.list) do out[#out + 1] = e.key .. "@" .. e.depth end
+		return out
+	end)()), "964101@0,964102@1,964103@1")
+	T.check("via the waiting-time recipe", plan and plan.list[1].via, 974101)
+	T.check("crafting cost unchanged: the auction house price, not the craft", cost, 10000)
+	T.check("crafting cost: nothing missing", miss, 0)
+	T.check("Glow Bar's cost: the auction house", glow .. ":" .. glowHow .. ":" .. tostring(glowVia), "5000:ah:nil")
+	local added = X.TrackIngredients(974100)
+	T.check("tracked with its materials", keys(added), "964101,964102,964103")
+	T.check("chat", W.lastSaid(), "XNAH Tracked 3 ingredients of Rod.")
+	T.check("crafting cost after tracking: the same", (X.RecipeCost(974100)), 10000)
+	T.check("the crafting list's cost: the same", (function()
+		for _, row in ipairs(X.CraftList()) do if row.rid == 974100 then return row.cost end end
+	end)(), 10000)
+	-- a normal recipe exists: it is used, even when the waiting-time one is cheaper
+	plan = X.IngredientsPlan(974200)
+	T.check("normal recipe kept", plan and plan.list[1].via, 974202)
+	T.check("its materials only", plan and (#plan.list .. ":" .. plan.list[2].key), "2:964202")
+	T.check("the cost leaves the waiting-time craft out too", (X.RecipeCost(974200)), 3000)
+	X.CRAFT_COOLDOWNS[974101], X.CRAFT_COOLDOWNS[974201] = nil, nil
+	T.check("errors", #W.errors, 0)
 end)
 
 T.scene("61 track ingredients: already tracked skipped, vendor items left out", function()

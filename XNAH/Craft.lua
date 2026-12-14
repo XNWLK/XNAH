@@ -191,7 +191,8 @@ X.On("NEW_RECIPE_LEARNED", readAll)
 -- [[ costs ]]
 -- crafts with a waiting time (transmutes, Mooncloth...): a character can make one only now and then, so they are never
 -- counted as a way to get a reagent (the elemental transmutes go round in a circle: Water -> Undeath -> Water, and
--- would make every essence look as cheap as the cheapest one).
+-- would make every essence look as cheap as the cheapest one). (Track ingredients alone follows one when no other
+-- recipe makes the item - recipeToCraft below; it never changes a cost.)
 X.CRAFT_COOLDOWNS = { -- recipe (spell) -> hours between crafts on WoW Forever
 	[17187] = 47,                    -- Transmute: Arcanite
 	[17559] = 23, [17560] = 23, [17561] = 23, [17562] = 23, -- elemental transmutes
@@ -311,8 +312,8 @@ function X.CraftList(opts)
 end
 -- [[ track ingredients ]] (after v0.19.0, a viewer's wish approved by Xn) every reagent of one recipe onto the ONE
 -- tracked list. A reagent that can itself be crafted brings the materials of its recipe too (right after it), so
--- buying it can be set against crafting it: the recipes the crafting cost uses (X.RecipesFor, waiting-time crafts left
--- out), as deep as the crafting cost goes (an item at depth 0-2 is opened up) with the same cycle guard (an item on the
+-- buying it can be set against crafting it: the recipes the crafting cost uses (X.RecipesFor; a waiting-time craft
+-- only when no other recipe makes the item, e.g. Arcanite Bar), as deep as the crafting cost goes (an item at depth 0-2 is opened up) with the same cycle guard (an item on the
 -- way down, or the made item itself, is never added again); of several recipes the one the crafting cost picks
 -- (cheapest with every price known; else fewest reagents without a price; else the first). A reagent bought from a
 -- vendor (only a vendor sells it, or the vendor is the cheapest - the same choice the crafting cost makes) is left
@@ -326,19 +327,25 @@ local function boughtFromVendor(id)
 	if not ah then return true end -- only a vendor sells it
 	return (X.S().vendorBuyFirst and vb <= ah) and true or false
 end
+-- the recipe whose materials come along: of the normal recipes the one the cost picks; a waiting-time craft
+-- (X.CRAFT_COOLDOWNS) only when no normal recipe makes the item (Xn, 2026-12-14: Arcanite Bar brings its materials;
+-- for this list only - the crafting cost still never counts a waiting-time craft)
 local function recipeToCraft(id, depth, visiting)
-	local best, bestCost, bestMiss
-	for _, rid in ipairs(X.RecipesFor(id)) do
-		local r = not X.CRAFT_COOLDOWNS[rid] and X.Recipe(rid)
-		if r and type(r.r) == "table" and #r.r > 0 then
-			local c, miss = X.RecipeCost(rid, depth + 1, visiting)
-			miss = miss or #r.r
-			if not best or miss < bestMiss or (miss == bestMiss and c and (not bestCost or c < bestCost)) then
-				best, bestCost, bestMiss = rid, c, miss
+	local recipes = X.RecipesFor(id)
+	for pass = 1, 2 do
+		local best, bestCost, bestMiss
+		for _, rid in ipairs(recipes) do
+			local r = (not X.CRAFT_COOLDOWNS[rid]) == (pass == 1) and X.Recipe(rid)
+			if r and type(r.r) == "table" and #r.r > 0 then
+				local c, miss = X.RecipeCost(rid, depth + 1, visiting)
+				miss = miss or #r.r
+				if not best or miss < bestMiss or (miss == bestMiss and c and (not bestCost or c < bestCost)) then
+					best, bestCost, bestMiss = rid, c, miss
+				end
 			end
 		end
+		if best then return best end
 	end
-	return best
 end
 function X.IngredientsPlan(rid)
 	local r = rid and X.Recipe(rid)
