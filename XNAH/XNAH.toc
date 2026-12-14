@@ -9,6 +9,7 @@
 Init.lua
 Data.lua
 SaveFormat.lua
+WorthRules.lua
 Scan.lua
 Vendor.lua
 RecipeDB.lua

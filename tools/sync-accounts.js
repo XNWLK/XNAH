@@ -124,6 +124,9 @@ run('NOW = ' + Math.floor(Date.now() / 1000), '=now');
 // the addon's own reading and writing of its saved file's form (item records as lists, XNAH after v0.19.0)
 setString('__fmt', fs.readFileSync(path.join(ROOT, 'XNAH', 'SaveFormat.lua'), 'utf8'));
 run('SAVEFMT = {} assert(load(__fmt, "@SaveFormat.lua"))("XNAH", SAVEFMT)', '=format');
+// the addon's net worth and sales rules (doubled sales, old net worth points, the total)
+setString('__rules', fs.readFileSync(path.join(ROOT, 'XNAH', 'WorthRules.lua'), 'utf8'));
+run('RULES = {} assert(load(__rules, "@WorthRules.lua"))("XNAH", RULES)', '=rules');
 run(fs.readFileSync(path.join(__dirname, 'sync-accounts.lua'), 'utf8'), '@sync-accounts.lua');
 console.log(run('return table.concat(SYNC.report, "\\n")', '=report'));
 if (dry) { console.log('dry run: nothing written'); process.exit(0); }

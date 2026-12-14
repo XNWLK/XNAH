@@ -8,7 +8,8 @@
 -- ("seller_temp_invoice") - recorded once, and the real one an hour later only finishes it. Won auctions bring a
 -- "buyer" invoice. Expired and cancelled auctions bring no invoice: their subject tells.
 -- A mail is never counted twice: each one gets a fingerprint (kind, item, player, money, count, arrival time to 10
--- minutes; the arrival is worked out from the days the mail has left, 30 for auction mails) kept 35 days.
+-- minutes; the arrival is worked out from the days the mail has left, 30 for auction mails) kept 35 days. The player's
+-- name may come in a moment after the mail: a fingerprint without a name and one with it match each other (matchSeen).
 -- Only the headers and invoices are read (and the name / link / count of the first item of an expired or cancelled
 -- mail, which does not open it): XNAH never takes, returns, deletes or opens a mail.
 --
@@ -705,7 +706,7 @@ end
 -- the same price first; then the oldest first. A sale gets tts / ttsN / ttsLate. An expired or cancelled mail gets lost =
 -- the deposit of its units (deposit x units / units posted, from postings whose deposit is known).
 local function matchPosts(L, kind, e)
-	if not (L.posts and e.key) then return end
+	if not (L.posts and e.key) then return nil end
 	local want = e.count or 1
 	local unit = (kind == "sale" and e.money and want > 0) and e.money / want or nil
 	local cands = {}
@@ -715,17 +716,19 @@ local function matchPosts(L, kind, e)
 			cands[#cands + 1] = {p = p, exact = p.k == e.key, price = samePrice(p, unit)}
 		end
 	end
-	if #cands == 0 then return end
+	if #cands == 0 then return nil end
 	table.sort(cands, function(a, b)
 		if a.exact ~= b.exact then return a.exact end
 		if a.price ~= b.price then return a.price end
 		return (a.p.t or 0) < (b.p.t or 0)
 	end)
 	local units, secs, late, lost = 0, 0, false, 0
+	local byPost = {} -- {{id, n}}: the auctions the units came from (their lots in your auctions list lose them)
 	for _, c in ipairs(cands) do
 		if want <= 0 then break end
 		local p = c.p
 		local take = math.min(want, p.n)
+		if p.id and take > 0 then byPost[#byPost + 1] = {id = p.id, n = take} end
 		if kind ~= "sale" and type(p.d) == "number" and p.d > 0 then lost = lost + p.d * take / math.max(1, p.q or 1) end
 		p.n = p.n - take
 		want = want - take
@@ -738,21 +741,95 @@ local function matchPosts(L, kind, e)
 	elseif kind ~= "sale" and lost > 0 then
 		e.lost = X.Round(lost)
 	end
+	return byPost
 end
-X.LedgerMatchPosts = function(kind, e) matchPosts(ledger(), kind, e) end
+X.LedgerMatchPosts = function(kind, e) return matchPosts(ledger(), kind, e) end
+-- {[auction ID] = units of that posting not yet matched with a mail} (Inventory.lua: units gone before a list was read)
+function X.LedgerPostsLeft()
+	local out = {}
+	for _, p in ipairs(ledger().posts or {}) do if p.id then out[p.id] = p.n or 0 end end
+	return out
+end
 
 -- [[ reading the mailbox ]]
--- a pending sale that this real invoice finishes: same item, count, price and buyer, from up to 3 hours before
+-- a buyer / seller name the game had not loaded yet ("") or no name at all
+local function noName(w) return w == nil or w == "" end
+-- a pending sale that this real invoice finishes: same item, count, price and buyer (a missing name matches any), from
+-- up to 3 hours before
 local function findSale(L, name, count, money, who, from, to, pending)
 	for i = #L.sales, 1, -1 do
 		local e = L.sales[i]
 		if (e.pending == true) == pending and e.name == name and e.count == count and e.money == money
-			and (e.who == who or not e.who or not who) and (e.t or 0) >= from and (e.t or 0) <= to then
+			and (e.who == who or noName(e.who) or noName(who)) and (e.t or 0) >= from and (e.t or 0) <= to then
 			return e
 		end
 	end
 	return nil
 end
+
+-- [[ fingerprints ]] L.seen["kind|item|player|money|count|bucket#n"] = arrival (n = the n-th mail exactly like it in
+-- the mailbox: two equal sales at the same moment are two sales). The game may give a mail's player name only a moment
+-- after the mail (an invoice read with "" and again with the name was stored twice before). So a mail of this read is
+-- one seen before when an unused fingerprint of the same kind, item, money, count and bucket (+- 1) matches - each
+-- fingerprint used by one mail per read, in this order: 1. the same player and n; 2. the same player, another n;
+-- 3. one of the two without a name. A fingerprint without a name read now WITH one gets the name (from now on the
+-- mail is known by it); a mail read without the name keeps using the named fingerprint.
+local FINGERPRINT = "^([^|]+)|(.*)|([^|]*)|([^|]*)|([^|]*)|(%-?%d+)#(%d+)$"
+local function seenIndex(L)
+	local idx = {}
+	for fp in pairs(L.seen) do
+		local kind, name, who, money, count, b, nth = fp:match(FINGERPRINT)
+		if kind then
+			local g = kind .. "|" .. name .. "|" .. money .. "|" .. count .. "|" .. b
+			local list = idx[g]
+			if not list then
+				list = {}
+				idx[g] = list
+			end
+			list[#list + 1] = {fp = fp, who = who, nth = tonumber(nth)}
+		end
+	end
+	return idx
+end
+-- a fingerprint for mail m that no other mail has
+local function freeFingerprint(L, m)
+	local j = m.nth
+	while L.seen[m.base .. "|" .. m.b .. "#" .. j] do j = j + 1 end
+	return m.base .. "|" .. m.b .. "#" .. j
+end
+local function matchSeen(L, mails)
+	if #mails == 0 then return end
+	local idx = seenIndex(L)
+	local used = {}
+	local function find(m, step)
+		for d = -1, 1 do
+			for _, s in ipairs(idx[m.g .. "|" .. (m.b + d)] or {}) do
+				if not used[s.fp] and ((step == 1 and s.who == m.whoS and s.nth == m.nth) or (step == 2 and s.who == m.whoS)
+					or (step == 3 and (s.who == "") ~= (m.whoS == ""))) then
+					return s
+				end
+			end
+		end
+		return nil
+	end
+	for step = 1, 3 do
+		for _, m in ipairs(mails) do
+			if not m.seen then
+				local s = find(m, step)
+				if s then
+					used[s.fp] = true
+					m.seen = true
+					if step == 3 and s.who == "" then
+						local t = L.seen[s.fp]
+						L.seen[s.fp] = nil
+						L.seen[freeFingerprint(L, m)] = t
+					end
+				end
+			end
+		end
+	end
+end
+X.LedgerMatchSeen = matchSeen -- (tests)
 
 -- [[ "Since you were last here" ]] what the mailbox brought that XNAH had not seen before: added up while the mails are
 -- read, then told in one chat line a moment later (nothing when nothing is new). This session only: a mail is new
@@ -797,7 +874,7 @@ local function readMail()
 	local L = ledger()
 	local now = X.Now()
 	local char = X.CharKey and X.CharKey() or "?"
-	local occurrences, added, fresh = {}, 0, {}
+	local occurrences, added, fresh, mails = {}, 0, {}, {}
 	byName = nil
 	for i = 1, n do
 		local _, _, _, subject, _, _, daysLeft = X.Try(GetInboxHeaderInfo, i)
@@ -839,17 +916,25 @@ local function readMail()
 			local arrival = math.floor(now - (MAIL_DAYS - (tonumber(daysLeft) or MAIL_DAYS)) * DAY)
 			if arrival > now then arrival = now end
 			local b = math.floor(arrival / BUCKET + 0.5)
-			local base = kind .. "|" .. name .. "|" .. tostring(who or "") .. "|" .. tostring(money or 0) .. "|" .. count
+			local whoS = tostring(who or "")
+			local base = kind .. "|" .. name .. "|" .. whoS .. "|" .. tostring(money or 0) .. "|" .. count
 			-- the n-th mail exactly like this one in this mailbox (two equal sales at the same moment are two sales)
 			local nth = (occurrences[base .. "|" .. b] or 0) + 1
 			occurrences[base .. "|" .. b] = nth
-			local seen = false
-			for d = -1, 1 do
-				if L.seen[base .. "|" .. (b + d) .. "#" .. nth] then seen = true break end
-			end
-			if not seen then
-				L.seen[base .. "|" .. b .. "#" .. nth] = arrival
-				local key = keyFor(link, name)
+			mails[#mails + 1] = {kind = kind, name = name, who = who, whoS = whoS, money = money, count = count, units = units,
+				cut = cut, deposit = deposit, link = link, arrival = arrival, b = b, base = base, nth = nth,
+				g = kind .. "|" .. name .. "|" .. tostring(money or 0) .. "|" .. count}
+		end
+	end
+	-- which of them were read before (the fingerprints, above)
+	matchSeen(L, mails)
+	for _, m in ipairs(mails) do
+		if not m.seen then
+			local kind, name, who, money, count, units, cut, deposit, arrival = m.kind, m.name, m.who, m.money, m.count, m.units,
+				m.cut, m.deposit, m.arrival
+			do
+				L.seen[freeFingerprint(L, m)] = arrival
+				local key = keyFor(m.link, name)
 				local e = {t = arrival, key = key, name = name, count = units or count, money = money, who = who, char = char}
 				if kind == "sale" then
 					-- the real invoice of a sale recorded while its money was on the way: that one is finished
@@ -886,10 +971,17 @@ local function readMail()
 			end
 		end
 	end
-	-- the new sales, expired and cancelled mails take their units from your postings, in the order they happened
-	if #fresh > 0 and L.posts and #L.posts > 0 then
+	-- the new sales, expired and cancelled mails take their units from your postings and from your auctions list (net
+	-- worth: Inventory.lua / WorthRules.lua), in the order they happened
+	if #fresh > 0 then
 		table.sort(fresh, function(a, b) return (a[2].t or 0) < (b[2].t or 0) end)
-		for _, f in ipairs(fresh) do matchPosts(L, f[1], f[2]) end
+		local c = X.db.chars and X.db.chars[char]
+		local took = 0
+		for _, f in ipairs(fresh) do
+			local byPost = (L.posts and #L.posts > 0) and matchPosts(L, f[1], f[2]) or nil
+			if c and f[2].key then took = took + X.AucTake(c, f[2].t, f[2].key, f[2].count or 1, byPost) end
+		end
+		if took > 0 and X.InventoryChanged then X.InventoryChanged() end
 	end
 	prune(now)
 	resolveNames()

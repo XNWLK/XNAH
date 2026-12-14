@@ -68,7 +68,8 @@ run(`W.addonFiles({${files.map(f => JSON.stringify(f)).join(',')}})`, '=files');
 // the PC tools' Lua and the addon's saved file form, for scenes that run them (tests-60: the sync tool)
 setString('__tool1', fs.readFileSync(path.join(__dirname, 'sync-accounts.lua'), 'utf8'));
 setString('__tool2', fs.readFileSync(path.join(ROOT, 'XNAH', 'SaveFormat.lua'), 'utf8'));
-run('TOOL_SOURCES = {["sync-accounts.lua"] = __tool1, ["SaveFormat.lua"] = __tool2}', '=tools');
+setString('__tool3', fs.readFileSync(path.join(ROOT, 'XNAH', 'WorthRules.lua'), 'utf8'));
+run('TOOL_SOURCES = {["sync-accounts.lua"] = __tool1, ["SaveFormat.lua"] = __tool2, ["WorthRules.lua"] = __tool3}', '=tools');
 setString('FILTER', process.argv[2] || '');
 setString('SHOW_TIMES', process.env.XNAH_TIMES ? (process.env.XNAH_TIMES === 'live' ? 'live' : '1') : '');
 let crashed = null;

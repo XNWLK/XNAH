@@ -10,14 +10,20 @@
 --   - prices: per item the newest observation of any account (a scan on one account helps all; the item's Patterns
 --     grid, item.pw, is the newest one of any account), vendor prices, recipes and which characters know them;
 --   - your notes on the graphs (realm notes): per day the one written (or removed) last on any account.
+-- Then the same net worth and sales rules as the addon (XNAH/WorthRules.lua, RULES): sales / purchases saved twice
+-- taken out, net worth points that counted auctions already gone lowered (once per character: worthFix, which travels
+-- with the character's history, as do worthNew), old auction lists made lots, and worthTotal rebuilt from the
+-- characters' own histories (each character counted once, from its own account: nothing is ever added twice).
 -- In:  ACCTS = {{label = "wow1", db = XNAHDB table or nil}, ...}, NOW = seconds
 --   SAVEFMT = the functions of the addon's XNAH/SaveFormat.lua (sync-accounts.js loads it): files written by XNAH after
 --   v0.19.0 keep item records and market shape entries as lists. Every file is read in either form; each account's
 --   new file is written in the form its file had (an old one stays old: the game packs it at its next logout).
+--   RULES = the functions of the addon's XNAH/WorthRules.lua (sync-accounts.js loads it).
 -- Out: SYNC.out[i] = text of the new XNAH.lua of ACCTS[i]; SYNC.report = lines
 SYNC = {out = {}, report = {}}
 local function say(s) SYNC.report[#SYNC.report + 1] = s end
 assert(type(SAVEFMT) == "table" and SAVEFMT.SaveUnpackDB, "SAVEFMT (XNAH/SaveFormat.lua) is not loaded")
+assert(type(RULES) == "table" and RULES.WorthSalesClean, "RULES (XNAH/WorthRules.lua) is not loaded")
 for _, a in ipairs(ACCTS) do
 	a.packed = SAVEFMT.SaveIsPacked(a.db)
 	SAVEFMT.SaveUnpackDB(a.db)
@@ -31,7 +37,7 @@ local function copy(t)
 end
 
 -- [[ who owns which character ]] a character without acct (or acct = this label) was written by this account
-local owner = {} -- [char] = {label, rec, worth}
+local owner = {} -- [char] = {label, rec, worth, worthNew, worthFix}
 for _, a in ipairs(ACCTS) do
 	local db = a.db
 	if db and db.chars then
@@ -39,7 +45,8 @@ for _, a in ipairs(ACCTS) do
 			if not c.acct or c.acct == a.label then
 				local prev = owner[name]
 				if not prev or (c.at or 0) > (prev.rec.at or 0) then
-					owner[name] = {label = a.label, rec = c, worth = db.worth and db.worth[name]}
+					owner[name] = {label = a.label, rec = c, worth = db.worth and db.worth[name],
+						worthNew = db.worthNew and db.worthNew[name], worthFix = db.worthFix and db.worthFix[name]}
 				end
 			end
 		end
@@ -112,11 +119,13 @@ for _, a in ipairs(ACCTS) do labels[#labels + 1] = a.label end
 for i, a in ipairs(ACCTS) do
 	local db = a.db and copy(a.db) or {v = 1}
 	db.chars = db.chars or {}
-	db.worth = db.worth or {}
+	db.worth, db.worthNew, db.worthFix = db.worth or {}, db.worthNew or {}, db.worthFix or {}
 	-- characters: own ones stay, the others' come in fresh (and ones no longer owned anywhere are dropped)
 	local imported = 0
 	for name, c in pairs(db.chars) do
-		if c.acct and c.acct ~= a.label then db.chars[name] = nil db.worth[name] = nil end
+		if c.acct and c.acct ~= a.label then
+			db.chars[name], db.worth[name], db.worthNew[name], db.worthFix[name] = nil, nil, nil, nil
+		end
 	end
 	for name, o in pairs(owner) do
 		if o.label ~= a.label then
@@ -124,6 +133,8 @@ for i, a in ipairs(ACCTS) do
 			c.acct = o.label
 			db.chars[name] = c
 			db.worth[name] = o.worth
+			-- (its marks travel with its history: WorthRules.lua)
+			db.worthNew[name], db.worthFix[name] = o.worthNew, copy(o.worthFix)
 			imported = imported + 1
 		end
 	end
@@ -193,9 +204,16 @@ for i, a in ipairs(ACCTS) do
 		end
 	end
 	db.sync = {at = NOW, label = a.label, accounts = labels}
+	-- the addon's net worth and sales rules (its login does the same; with this stamp it has nothing left to do)
+	local rep = RULES.WorthSalesClean(db, NOW, true) or {}
 	if a.packed then SAVEFMT.SavePackDB(db) end
+	local fixed = ""
+	if (rep.sales or 0) + (rep.buys or 0) + (rep.points or 0) > 0 then
+		fixed = ", " .. (rep.sales or 0) .. " doubled sales and " .. (rep.buys or 0) .. " doubled purchases out, " ..
+			(rep.points or 0) .. " net worth points lowered by " .. math.floor((rep.pointsMoney or 0) / 10000) .. "g"
+	end
 	say(a.label .. ": " .. imported .. " characters from other accounts, " .. prices .. " newer prices, " .. moved ..
-		" ledger entries of other accounts" .. (noteCount > 0 and (", " .. noteCount .. " notes") or ""))
+		" ledger entries of other accounts" .. (noteCount > 0 and (", " .. noteCount .. " notes") or "") .. fixed)
 	SYNC.out[i] = db
 end
 

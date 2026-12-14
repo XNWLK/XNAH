@@ -62,7 +62,8 @@ local REALM_FIELDS = {ledger = "ledger", ahTime = "ledger", ahTimeFirst = "ledge
 -- fields of XNAHDB itself; any other field (v, cleanup, lastRealm, backup, the random-bonus marks, sync ...) is XNAH's
 -- own bookkeeping and in no part. Settings: part "settings", except compareLists (part "tracked").
 local DB_FIELDS = {watch = "tracked", watchOrder = "tracked", ignore = "tracked", chars = "chars", warbank = "chars",
-	worth = "chars", worthTotal = "chars", recipes = "recipes", known = "recipes", vsell = "recipes", vbuy = "recipes"}
+	worth = "chars", worthTotal = "chars", worthNew = "chars", worthFix = "chars", worthBank = "chars",
+	recipes = "recipes", known = "recipes", vsell = "recipes", vbuy = "recipes"}
 -- the part of a field (inRealm = a field of a realm's table); nil = in no part
 function X.BackupPartOf(field, inRealm)
 	if inRealm then return REALM_FIELDS[field] or "prices" end
@@ -294,19 +295,27 @@ function APPLY.chars(file, pick)
 	for mine in pairs(pick) do covers[mine] = true end
 	for _, c in pairs(fa.chars or {}) do if type(c) == "table" and c.realm then covers[mapped(c.realm)] = true end end
 	db.chars, db.worth, db.worthTotal = db.chars or {}, db.worth or {}, db.worthTotal or {}
+	db.worthNew, db.worthFix, db.worthBank = db.worthNew or {}, db.worthFix or {}, db.worthBank or {}
 	for key, c in pairs(db.chars) do
-		if type(c) ~= "table" or covers[c.realm] then db.chars[key] = nil db.worth[key] = nil end
+		if type(c) ~= "table" or covers[c.realm] then
+			db.chars[key], db.worth[key], db.worthNew[key], db.worthFix[key] = nil, nil, nil, nil
+		end
 	end
-	local fw = fa.worth or {}
+	-- (a character's net worth history comes with its marks: from which day it counts only running auctions, and
+	-- whether its older points were checked - WorthRules.lua)
+	local fw, fn, ff = fa.worth or {}, fa.worthNew or {}, fa.worthFix or {}
 	for key, c in pairs(fa.chars or {}) do
 		if type(c) == "table" then
 			if c.realm then c.realm = mapped(c.realm) end
 			db.chars[key] = c
-			db.worth[key] = fw[key]
+			db.worth[key], db.worthNew[key], db.worthFix[key] = fw[key], fn[key], ff[key]
 		end
 	end
-	local ft = fa.worthTotal or {}
-	for mine in pairs(covers) do db.worthTotal[mine] = ft[pick[mine] or mine] end
+	local ft, fb = fa.worthTotal or {}, fa.worthBank or {}
+	for mine in pairs(covers) do
+		db.worthTotal[mine] = ft[pick[mine] or mine]
+		db.worthBank[mine] = fb[pick[mine] or mine]
+	end
 	db.warbank = fa.warbank
 end
 -- settings first: "tracked" puts the Compare lists into the settings

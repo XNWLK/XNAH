@@ -150,7 +150,7 @@ X.DATA_PARTS = {
 local REALM_PART = {scans = "scans", ledger = "ledger", goldHist = "gold", homeGold = "gold", speed = "speed",
 	hours = "speed", hoursSeen = "speed", speedLast = "speed", shape = "speed"}
 local DB_PART = {vsell = "vendor", vbuy = "vendor", recipes = "recipes", known = "recipes", chars = "chars",
-	warbank = "chars", worth = "gold", worthTotal = "gold"}
+	warbank = "chars", worth = "gold", worthTotal = "gold", worthNew = "gold", worthFix = "gold", worthBank = "gold"}
 
 -- a walk over saved tables, a few values per call (the tables' keys are listed once, so a change between frames
 -- never breaks it)

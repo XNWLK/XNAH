@@ -77,6 +77,17 @@ function X.InitDB()
 	X.db = db
 	X.CleanRemoved(db)
 	X.CleanBonuses(db) -- only Wrath / Protection bonuses have records of their own (the end of this file)
+	-- sales read twice, net worth points that counted auctions already gone, old auction lists (WorthRules.lua): the
+	-- first time and after Sync accounts / Load data (its stamp); what it changed is told in chat after the login
+	local rep, ran = X.WorthSalesClean(db, X.Now())
+	if ran and rep then
+		local keep = {t = X.Now()}
+		for _, f in ipairs({"sales", "salesMoney", "buys", "buysMoney", "points", "pointsMoney", "lotUnits", "postUnits"}) do
+			keep[f] = rep[f]
+		end
+		db.worthCleanReport = keep
+		if (rep.sales or 0) + (rep.buys or 0) + (rep.points or 0) > 0 then X.worthCleanNews = keep end
+	end
 end
 
 -- [[ after v0.8.1 XNAH became a price and analysis addon ]] once per CLEANUP number: the saved bits that only the removed

@@ -42,6 +42,12 @@ local function codec()
 	assert(load(TOOL_SOURCES["SaveFormat.lua"], "@SaveFormat.lua"))("XNAH", F)
 	return F
 end
+-- the net worth and sales rules (XNAH/WorthRules.lua) as the sync tool loads them
+local function rules()
+	local R = {}
+	assert(load(TOOL_SOURCES["WorthRules.lua"], "@WorthRules.lua"))("XNAH", R)
+	return R
+end
 
 -- data in every corner of an item record and a shape entry, plus the other parts
 local function richData(X)
@@ -344,7 +350,7 @@ T.scene("60 save format: the sync tool joins an old (records) and a new (lists) 
 		readFile(text1).realms[rk].items["2589"][1] ~= nil and readFile(text2).realms[rk].items["2589"].cur ~= nil)
 	-- the tool (as tools/sync-accounts.js runs it)
 	local env = setmetatable({ACCTS = {{label = "one", db = readFile(text1)}, {label = "two", db = readFile(text2)}},
-		NOW = 1800000000, SAVEFMT = codec()}, {__index = _G})
+		NOW = 1800000000, SAVEFMT = codec(), RULES = rules()}, {__index = _G})
 	assert(load(TOOL_SOURCES["sync-accounts.lua"], "@sync-accounts.lua", "t", env))()
 	local out1, out2 = env.SYNC.out[1], env.SYNC.out[2]
 	T.ok("two files written", type(out1) == "string" and type(out2) == "string", env.SYNC.report)
