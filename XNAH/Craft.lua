@@ -309,6 +309,109 @@ function X.CraftList(opts)
 	end)
 	return out
 end
+-- [[ track ingredients ]] (after v0.19.0, a viewer's wish approved by Xn) every reagent of one recipe onto the ONE
+-- tracked list. A reagent that can itself be crafted brings the materials of its recipe too (right after it), so
+-- buying it can be set against crafting it: the recipes the crafting cost uses (X.RecipesFor, waiting-time crafts left
+-- out), as deep as the crafting cost goes (an item at depth 0-2 is opened up) with the same cycle guard (an item on the
+-- way down, or the made item itself, is never added again); of several recipes the one the crafting cost picks
+-- (cheapest with every price known; else fewest reagents without a price; else the first). A reagent bought from a
+-- vendor (only a vendor sells it, or the vendor is the cheapest - the same choice the crafting cost makes) is left
+-- out with its materials. XNAH's tracked list has no size limit (X.WatchMax is a highest buy price per item, kept).
+-- X.IngredientsPlan(rid) -> {rid, name, list = {{key, id, depth, tracked}} (recipe order, each crafted ingredient
+-- followed by its materials, each item once), vendor = {key, ...}, bad = reagents with no item ID, total} or nil, why.
+local function boughtFromVendor(id)
+	local vb = X.VendorBuy(id)
+	if not vb then return false end
+	local ah = X.Price(tostring(id))
+	if not ah then return true end -- only a vendor sells it
+	return (X.S().vendorBuyFirst and vb <= ah) and true or false
+end
+local function recipeToCraft(id, depth, visiting)
+	local best, bestCost, bestMiss
+	for _, rid in ipairs(X.RecipesFor(id)) do
+		local r = not X.CRAFT_COOLDOWNS[rid] and X.Recipe(rid)
+		if r and type(r.r) == "table" and #r.r > 0 then
+			local c, miss = X.RecipeCost(rid, depth + 1, visiting)
+			miss = miss or #r.r
+			if not best or miss < bestMiss or (miss == bestMiss and c and (not bestCost or c < bestCost)) then
+				best, bestCost, bestMiss = rid, c, miss
+			end
+		end
+	end
+	return best
+end
+function X.IngredientsPlan(rid)
+	local r = rid and X.Recipe(rid)
+	if not (r and type(r.r) == "table" and #r.r > 0) then return nil, "unknown" end
+	local name = r.out and (X.ItemName(tostring(r.out))) -- (the made item's name; the recipe's while it is not loaded)
+	if not name or name:match("^item %-?%d+$") then name = r.name or name or X.RecipeTitle(rid) end
+	local plan = {rid = rid, name = name, list = {}, vendor = {}, bad = 0}
+	local seen, visiting = {}, {}
+	if r.out then visiting[r.out] = true end
+	local function walk(id, depth)
+		id = tonumber(id)
+		if not id or id <= 0 or id ~= math.floor(id) then plan.bad = plan.bad + 1 return end
+		local key = tostring(id)
+		if seen[key] or visiting[id] then return end
+		seen[key] = true
+		if boughtFromVendor(id) then plan.vendor[#plan.vendor + 1] = key return end
+		plan.list[#plan.list + 1] = {key = key, id = id, depth = depth, tracked = X.Watched(key)}
+		if depth < 3 then
+			visiting[id] = true
+			local sub = recipeToCraft(id, depth, visiting)
+			local sr = sub and X.Recipe(sub)
+			if sr then
+				plan.list[#plan.list].via = sub
+				for _, re in ipairs(sr.r) do walk(re[1], depth + 1) end
+			end
+			visiting[id] = nil
+		end
+	end
+	for _, re in ipairs(r.r) do walk(type(re) == "table" and re[1] or nil, 0) end
+	plan.total = #plan.list
+	return plan
+end
+local function count(n, one, many) return n .. " " .. (n == 1 and one or many) end
+-- the chat line of a plan after `added` items went on the list
+function X.IngredientsText(plan, added)
+	local name = plan.name or "the recipe"
+	local already, notes = plan.total - added, {}
+	local vendor = #plan.vendor
+	if added > 0 and already > 0 then notes[#notes + 1] = already .. (already == 1 and " was" or " were") .. " already tracked" end
+	if vendor > 0 then notes[#notes + 1] = count(vendor, "vendor item", "vendor items") .. " left out" end
+	if plan.bad > 0 then notes[#notes + 1] = count(plan.bad, "reagent", "reagents") .. " with no item data skipped" end
+	local extra = #notes > 0 and (" (" .. table.concat(notes, ", ") .. ")") or ""
+	if added > 0 then return "Tracked " .. count(added, "ingredient", "ingredients") .. " of " .. name .. extra .. "." end
+	if plan.total > 0 then
+		return "Nothing new to track for " .. name .. ": " .. (plan.total == 1 and "its ingredient is" or
+			("all " .. plan.total .. " ingredients are")) .. " already tracked" .. extra .. "."
+	end
+	if vendor > 0 then
+		return "Nothing to track for " .. name .. ": " .. (vendor == 1 and "its ingredient comes" or "its ingredients come") ..
+			" from a vendor, not the auction house" .. (plan.bad > 0 and extra or "") .. "."
+	end
+	return "Nothing to track for " .. name .. ": XNAH has no item data for its reagents."
+end
+-- puts the plan's untracked items on the tracked list (X.SetWatched: at the end of your order, in the plan's order);
+-- says what it did in chat unless quiet. Returns the keys added (a new table) and the plan, or nil, why.
+function X.TrackIngredients(rid, quiet)
+	local plan, why = X.IngredientsPlan(rid)
+	if not plan then
+		if not quiet then X.Print("XNAH does not know the ingredients of that recipe, so nothing was tracked.") end
+		return nil, why
+	end
+	local added = {}
+	for _, e in ipairs(plan.list) do
+		if not X.Watched(e.key) then
+			X.SetWatched(e.key, true)
+			added[#added + 1] = e.key
+		end
+	end
+	plan.text = X.IngredientsText(plan, #added)
+	if not quiet then X.Print(plan.text) end
+	return added, plan
+end
+
 function X.Professions()
 	local set, out = {}, {}
 	for _, r in pairs(X.db.recipes) do if r.prof and not set[r.prof] then set[r.prof] = true out[#out + 1] = r.prof end end

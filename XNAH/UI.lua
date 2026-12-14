@@ -559,6 +559,9 @@ function UI.ItemMenu(anchor, key)
 		{text = "Show it", func = function() UI.ShowItem(key) end},
 		{text = X.Watched(key) and "Stop tracking" or "Track this item", func = function() X.SetWatched(key, not X.Watched(key)) end},
 	}
+	-- a recipe makes it: its ingredients (the recipe the Crafting page shows) onto the tracked list
+	local rid = UI.CraftRecipeOf and UI.CraftRecipeOf(key)
+	if rid then items[#items + 1] = {text = "Track ingredients", func = function() X.TrackIngredients(rid) end} end
 	if X.ahOpen then
 		items[#items + 1] = {text = "Search on the auction house now", func = function()
 			-- XNAH's own search of the item only after the answer to the game's list search (the server takes one at a time)

@@ -69,6 +69,15 @@ local function currentRid(key, list)
 	if best and X.Contains(list, best) then return best end
 	return list[1]
 end
+-- the recipe the Crafting page shows for an item (picked there this session, else the cheapest, else the first), or
+-- nil when no recipe makes it (the item menu's "Track ingredients" acts on it)
+function UI.CraftRecipeOf(key)
+	local id = key and X.KeyID(key)
+	if not id then return nil end
+	local list = recipesOf(id)
+	if #list == 0 then return nil end
+	return currentRid(key, list)
+end
 local function recipeLabel(rid)
 	local r = X.Recipe(rid)
 	if not r then return "?" end
@@ -102,6 +111,28 @@ local function build(page, w, h)
 	end)
 	pick:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	page.pick = pick
+	-- Track ingredients: the recipe in the picker's ingredients (and the materials of crafted ones) onto the tracked list
+	local track = K.Flat(page, 120, 20)
+	track:SetPoint("LEFT", pick, "RIGHT", 8, 0)
+	track:SetLabel("Track ingredients")
+	track.label:SetJustifyH("CENTER")
+	track:SetScript("OnClick", function(self)
+		if self.rid then X.TrackIngredients(self.rid) end
+	end)
+	K.Tooltip(track, "Track ingredients", function()
+		local rid = track.rid
+		local plan = rid and X.IngredientsPlan(rid)
+		local text = "Puts every ingredient of the recipe shown on your tracked list (Items view), at the end of your " ..
+			"order. An ingredient that can itself be crafted comes with the materials to make it, right after it, so you " ..
+			"can compare buying it with crafting it. Items bought from a vendor are left out (they are not on the " ..
+			"auction house); items already tracked stay where they are."
+		if not plan then return text end
+		local new = 0
+		for _, e in ipairs(plan.list) do if not e.tracked then new = new + 1 end end
+		return text .. "\n\n|cff999999" .. (new > 0 and ("Adds " .. new .. " item" .. (new == 1 and "" or "s") .. " now.") or
+			"Nothing new to add: every ingredient is tracked already.") .. "|r"
+	end)
+	page.track = track
 	page.ranges = {}
 	for i, r in ipairs(RANGES) do
 		local b = K.Flat(page, 56, 18)
@@ -191,6 +222,8 @@ fill = function(page, key)
 	local list = recipesOf(id)
 	local rid = currentRid(key, list)
 	page.pick.rid, page.pick.itemID, page.pick.many = rid, id, #list > 1
+	page.track.rid = rid
+	page.track:SetShown(rid ~= nil)
 	fillTiles(page, rid)
 	if rid then
 		page.pick:SetLabel(GREY .. "Recipe:|r " .. recipeLabel(rid) .. (#list > 1 and (GREY .. "  - " .. X.Contains(list, rid) .. " of " .. #list ..
