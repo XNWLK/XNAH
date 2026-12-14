@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.22.0
+
+Net worth is right again: auctions that sold or ended no longer count, sales are no longer saved twice, and the Sync accounts program is now its own download.
+
+- Net worth: an auction that sold, ran out or was cancelled no longer counts (before, a sold auction counted twice:
+  the gold plus the item still "listed"). Each auction keeps its end time; the sale, expired and cancelled mails take
+  it off.
+- A sale or purchase read once before the buyer's name loaded and once after is now saved once.
+- The all-characters net worth line is worked out from each character's own points, so every account shows the same.
+- A one-time cleanup at the first login (and after Sync accounts or Load data): sales and purchases saved twice are
+  removed (only sure doubles), net worth points that counted ended auctions are lowered, and the all-characters line
+  is rebuilt. A chat line says what changed.
+- Sync accounts: new download `XNAH-Sync-x.y.z.zip` with every release, everything inside; only Node.js is needed.
+  It asks once for the game's folder when it is not in the usual place.
+- **Restart the game fully** (a new file).
+
 ## v0.21.0
 
 New "Track ingredients" button: put every ingredient of a recipe on your tracked list in one click.
