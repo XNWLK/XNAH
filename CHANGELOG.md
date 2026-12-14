@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.21.0
+
+New "Track ingredients" button: put every ingredient of a recipe on your tracked list in one click.
+
+- On an item's Crafting page, beside the recipe picker, and in the item's right-click menu (only for items a recipe
+  makes). It works on the recipe shown.
+- Every ingredient goes at the end of your tracked list. An ingredient you could craft yourself brings its own
+  materials right after it (as deep as XNAH's crafting cost goes, transmutes included), so you can compare buying it
+  against making it.
+- Items you already track stay where they are; vendor items are left out. A chat line says what was added, e.g.
+  "Tracked 9 ingredients of Sageblade (5 were already tracked, 1 vendor item left out)."
+- A /reload is enough (no new file).
+
 ## v0.20.0
 
 XNAH runs lighter: smoother full scans, less memory, a faster login and a smaller saved file, with no data lost.
