@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.23.0
+
+Profit per item now counts the things you craft at what it costs to make them, instead of as free.
+
+- Your gold (Best sellers, Your items), What changed's "Your profit" and the item page: when you sell more of an item
+  than you bought on the auction house, and one of your characters knows a recipe for it, those units cost their
+  crafting cost on the day of each sale (materials at their prices, the cheapest way as on the Crafting page).
+- Such profits have a small "*"; the row's hover shows the cost used ("799 crafted x 78s 26c each"). Best sellers
+  has a new "Craft cost" column.
+- Farmed or looted items still count as free; an item with a recipe nobody of yours knows too.
+- The totals (Profit this week, the Overview, gold per AH hour) are unchanged: materials you bought are already counted
+  there as spent. Their hovers say so.
+- New tick box in Settings to switch it off ("Profit per item: count crafted items at their crafting cost").
+- A /reload is enough (no new file).
+
 ## v0.22.0
 
 Net worth is right again: auctions that sold or ended no longer count, sales are no longer saved twice, and the Sync accounts program is now its own download.
