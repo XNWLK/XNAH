@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.23.1
+
+The line at the top now shows how many auctions the last full scan read, next to its items.
+
+- "Full scan 6h ago, 213k auctions, 18,550 items": a full scan reads every auction (often 200,000 or more), and many
+  of them are the same item, so the items number is much smaller. Both numbers are the last full scan's own.
+- A /reload is enough.
+
 ## v0.23.0
 
 Profit per item now counts the things you craft at what it costs to make them, instead of as free.
