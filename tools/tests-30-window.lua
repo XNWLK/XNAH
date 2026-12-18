@@ -158,7 +158,14 @@ T.scene("window: views, the header, the scan line and buttons, Find", function()
 	T.ok("scan line follows the scan", X.scan.state == "idle" or has(W.plain(f.status.text), W.plain(X.scan.text or "Scanning")), f.status.text)
 	W.waitFor(function() return X.scan.state == "idle" end, 300)
 	W.advance(0.5)
-	T.ok("scan line: just now, items", has(W.plain(f.status.text), "Full scan just now, 2 items"), f.status.text)
+	T.ok("scan line: just now, auctions, items", W.plain(f.status.text):find("Full scan just now, [%d,]+ auctions, 2 items") ~= nil, f.status.text)
+	do -- a big auction house: the auctions in thousands
+		local rs = X.Realm().scans
+		local keep = rs[#rs].auctions
+		rs[#rs].auctions = 212634
+		T.ok("scan line: 213k auctions", has(W.plain(X.UI.ScanStatus()), "213k auctions, 2 items"), X.UI.ScanStatus())
+		rs[#rs].auctions = keep
+	end
 	T.ok("countdown on the button", has(label(f.full), "Ready in 1"), label(f.full))
 	T.ok("the countdown ticks", f.ticker:IsShown())
 	local before = label(f.full)

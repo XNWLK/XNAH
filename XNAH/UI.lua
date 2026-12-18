@@ -129,7 +129,18 @@ function UI.ScanStatus()
 		if (s.total or 0) > 0 then text = text .. "  (" .. math.floor(math.min(s.done or 0, s.total) / s.total * 100 + 0.5) .. "%)" end
 		return "|cffffd100" .. text .. "|r"
 	end
-	return "|cff999999Full scan " .. X.Ago(X.Realm().lastFull) .. ", " .. X.Num(itemCount()) .. " items|r"
+	-- the last full scan's own numbers when it noted them ("213k auctions, 18,550 items": a full scan reads every
+	-- auction, many of the same item), else the items XNAH knows
+	local r, last = X.Realm(), nil
+	for i = #(r.scans or {}), 1, -1 do
+		if r.scans[i].kind == "full" then last = r.scans[i] break end
+	end
+	if last and last.auctions and last.items then
+		local a = last.auctions
+		local at = a >= 100000 and (math.floor(a / 1000 + 0.5) .. "k") or X.Num(a)
+		return "|cff999999Full scan " .. X.Ago(r.lastFull) .. ", " .. at .. " auctions, " .. X.Num(last.items) .. " items|r"
+	end
+	return "|cff999999Full scan " .. X.Ago(r.lastFull) .. ", " .. X.Num(itemCount()) .. " items|r"
 end
 local function updateHeader()
 	if not frame or not frame:IsShown() then return end
