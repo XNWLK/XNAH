@@ -1082,6 +1082,15 @@ local function buildCraft(panel, a)
 	box:EnableMouse(true)
 	box:SetScript("OnEnter", function(self)
 		if self.rid then UI.RecipeTooltip(self, self.rid, self.itemID) end
+		-- "Your profit" of a crafted item counts its crafting cost (X.CraftedCost): said under the recipe
+		if self.craftNote then
+			if not self.rid then
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:AddLine("Your profit")
+			end
+			GameTooltip:AddLine(UI.CRAFT_MARK .. " " .. self.craftNote, 1, 1, 1, true)
+			GameTooltip:Show()
+		end
 	end)
 	box:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	box.left, box.right = {}, {}
@@ -1126,7 +1135,7 @@ local function craftRows(s, key)
 	if li and ((li.sold or 0) > 0 or (li.bought or 0) > 0 or (li.lost or 0) > 0) then
 		rows[#rows + 1] = {"Your trades", "sold " .. X.Num(li.sold) .. ", bought " .. X.Num(li.bought)}
 		rows[#rows + 1] = {"Average price", GREY .. "sell |r" .. M(li.avgSell) .. GREY .. ", buy |r" .. M(li.avgBuy)}
-		rows[#rows + 1] = {"Your profit", signed(li.profit or 0) .. (li.sellThrough and (GREY .. ", " ..
+		rows[#rows + 1] = {"Your profit", signed(li.profit or 0) .. UI.CraftMark(li) .. (li.sellThrough and (GREY .. ", " ..
 			string.format("%.0f%%", li.sellThrough * 100) .. " of posts sold|r") or "")}
 		-- deposits lost on expired or cancelled auctions of it (already taken off the profit)
 		if (li.lost or 0) > 0 then rows[#rows + 1] = {"Deposits lost", RED .. "-|r" .. M(li.lost)} end
@@ -1160,6 +1169,8 @@ local function fillCraft(panel, key, s)
 	local box = panel.craftBox
 	local rows, rid = craftRows(s, key)
 	box.rid, box.itemID = rid, s.id
+	local li = X.LedgerItem and X.LedgerItem(key)
+	box.craftNote = li and li.craft and X.CraftProfitText(li.craft) or nil
 	for i = 1, CRAFT_ROWS do
 		local row, l, r = rows[i], box.left[i], box.right[i]
 		r:ClearAllPoints()

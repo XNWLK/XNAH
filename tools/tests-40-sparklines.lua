@@ -273,10 +273,12 @@ T.scene("40 column hovers: the tracked list, Your gold and Settings explain ever
 	W.click("Best sellers", g)
 	W.advance(0.3)
 	local best = g.bar.frames.items.tbl
-	W.hover(best.headerButtons[10])
+	local st = 10 -- (the Sell-through column, found by its title: Craft cost came in before it after v0.22.0)
+	for i, c in ipairs(best.columns) do if c[1] == "Sell-through" then st = i end end
+	W.hover(best.headerButtons[st])
 	T.ok("sell-through: how it is worked out", has(W.tipText(), "sold / (sold + expired + cancelled)"), W.tipText())
 	T.ok("and that it sorts", has(W.tipText(), "Click to sort"), W.tipText())
-	W.unhover(best.headerButtons[10])
+	W.unhover(best.headerButtons[st])
 end)
 
 -- the column titles of the tracked list on one line each (v0.12.3 in the game: "7 days" broke onto two lines, its "7"

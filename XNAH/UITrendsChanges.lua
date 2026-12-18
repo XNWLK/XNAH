@@ -98,7 +98,7 @@ local TRACKED = {
 	{"Usually", 64, "RIGHT", text = function(r) return r.qty7 and X.Num(X.Round(r.qty7)) or NONE end,
 		sort = function(r) return r.qty7 end},
 	{"Sells a day", 66, "RIGHT", text = function(r) return rateText(r.rate) end, sort = function(r) return r.rate end},
-	{"Your profit", 92, "RIGHT", text = function(r) return r.profit and X.Money(r.profit, true) or NONE end,
+	{"Your profit", 92, "RIGHT", text = function(r) return r.profit and (X.Money(r.profit, true) .. UI.CraftMark(r)) or NONE end,
 		sort = function(r) return r.profit end},
 }
 local TRACKED_TIPS = {
@@ -121,8 +121,12 @@ local TRACKED_TIPS = {
 	"How many are usually listed: the average of the last 7 days. Far more listed now than usually = prices may drop; " ..
 		"far fewer = a chance to sell.",
 	"About how many sell a day (from comparing full scans, or your own sales when they are more). A rough guess.",
-	"Your profit on this item from your sales and buys (Your gold view): what you sold it for after the cut, minus what " ..
-		"you paid and the deposits you lost. A dash: you never sold it.",
+	function()
+		return "Your profit on this item from your sales and buys (Your gold view): what you sold it for after the cut, " ..
+			"minus what you paid and the deposits you lost" .. (X.CraftProfitOn() and ("; crafted items you sell are " ..
+			"counted at their crafting cost (from material prices) for the units you did not buy (marked " .. UI.CRAFT_MARK ..
+			": hover the row)") or "") .. ". A dash: you never sold it."
+	end,
 }
 
 -- the numbers of one tracked item; from = the start of the period picked
@@ -147,7 +151,7 @@ local function trackedRow(key, i, items, from)
 	if X.PriceChange then r.c7, r.c30 = X.PriceChange(key, 7), X.PriceChange(key, 30) end
 	r.rate = X.SaleRate and X.SaleRate(key) or nil
 	local li = X.LedgerItem and X.Try(X.LedgerItem, key)
-	if type(li) == "table" and ((li.sold or 0) > 0 or (li.lost or 0) > 0) then r.profit = li.profit end
+	if type(li) == "table" and ((li.sold or 0) > 0 or (li.lost or 0) > 0) then r.profit, r.craft = li.profit, li.craft end
 	return r
 end
 X.TrendsTrackedRow = trackedRow -- (tests)
@@ -208,6 +212,12 @@ local function buildTracked(page, w, y, h)
 	page.trackedCount:SetWidth(60)
 	for i, c in ipairs(TRACKED) do c.tip = TRACKED_TIPS[i] end -- the hover line of each column title
 	local tbl = UI.TrendsNamedTable(K.Table(page, w, h, TRACKED, onRowClick))
+	-- the row's hover: the full name of a shortened item, and the crafting cost its profit counts (UILedger.lua)
+	tbl.rowTip = function(row)
+		local a, b = UI.TrendsFullNameTip(row), UI.CraftRowTip(row)
+		if a and b then return a .. "\n" .. b end
+		return a or b
+	end
 	tbl:SetPoint("TOPLEFT", 0, y - 34)
 	for _, hdr in ipairs(tbl.headers or {}) do hdr:SetWordWrap(false) end
 	-- after each redraw (sorting, scrolling): the 7-day lines; lines that had to wait for the next frame: sorted and

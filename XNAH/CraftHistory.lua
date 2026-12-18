@@ -216,3 +216,110 @@ function X.ReagentUses(itemID)
 	uses[itemID] = out
 	return out
 end
+
+-- [[ crafted items in your profit per item ]] (after v0.22.0, Xn: "count crafted items at their crafting cost in
+-- Profit"). Per item only (Ledger.lua's finish: Best sellers, Your items, the item's page, What changed's "Your
+-- profit"); the totals stay income - spent - deposits lost (materials bought on the auction house are already spent).
+-- An item counts as one you craft when a recipe one of your characters knows makes it (XNAHDB.known, read from your
+-- profession windows; the built-in recipe list alone is not enough: a looted item that has a recipe stays free).
+-- Setting craftProfit (default on; off = the old numbers).
+--   X.KnownMakers(itemID) -> {recipeID, ...} the known recipes that make it (sorted; empty when none)
+--   X.CraftedCost(key, days, sold, bought) -> nil (not one you craft / setting off / no unit beyond your buys) or
+--     {units = sold - bought, priced (units counted at a cost), cost (copper, all of them), each (cost / priced),
+--     free (units left at no cost: no full crafting cost on their day nor now), onDay (units at the cost of their sale's
+--     day), now (units at the cost now)}; days = {[day] = units sold that day}. The units beyond your buys are spread
+--     over the sales in proportion (a share of each day's units), each day at the cheapest known recipe's cost that day
+--     (X.CraftCostOn: day prices, the same rules as the Crafting page), else at the cost now (X.RecipeCost) when
+--     every material has a price, else free.
+X.Default("craftProfit", true)
+function X.CraftProfitOn() return X.S().craftProfit ~= false end
+function X.SetCraftProfit(on)
+	X.S().craftProfit = on and true or false
+	if X.LedgerForget then X.LedgerForget() end
+	X.Fire("XNAH_LEDGER")
+end
+
+local madeBy, madeFrom -- [itemID] = {recipeID, ...}, made from this XNAHDB.known table
+X.On("XNAH_RECIPES", function() madeBy = nil end)
+function X.KnownMakers(itemID)
+	local known = X.db.known or {}
+	if not madeBy or madeFrom ~= known then
+		madeBy, madeFrom = {}, known
+		local seen = {}
+		for _, list in pairs(known) do
+			for rid in pairs(list) do
+				local r = not seen[rid] and X.Recipe(rid)
+				seen[rid] = true
+				if r and r.out then
+					local l = madeBy[r.out]
+					if not l then l = {} madeBy[r.out] = l end
+					l[#l + 1] = rid
+				end
+			end
+		end
+		for _, l in pairs(madeBy) do table.sort(l) end
+	end
+	return madeBy[itemID] or {}
+end
+X.CraftProfitForget = function() madeBy = nil end -- (tests: after changing XNAHDB.known by hand)
+
+-- the cheapest of the recipes: on a day (nil = now, every material priced)
+local function cheapest(rids, day)
+	local best
+	for _, rid in ipairs(rids) do
+		local c, miss
+		if day then c = X.CraftCostOn(rid, day) else c, miss = X.RecipeCost(rid) end
+		if c and (miss or 0) == 0 and (not best or c < best) then best = c end
+	end
+	return best
+end
+function X.CraftedCost(key, days, sold, bought)
+	if not X.CraftProfitOn() then return nil end
+	local id = key and X.KeyID(key)
+	sold, bought = sold or 0, bought or 0
+	if not id or sold <= bought then return nil end
+	local rids = X.KnownMakers(id)
+	if #rids == 0 then return nil end
+	local out = {units = sold - bought, priced = 0, cost = 0, free = 0, onDay = 0, now = 0}
+	local share = out.units / sold
+	local nowCost, nowDone
+	local list = {}
+	for day in pairs(days or {}) do list[#list + 1] = day end
+	table.sort(list) -- (the same sums in the same order every time)
+	for _, day in ipairs(list) do
+		local n = days[day] * share
+		local c = day > 0 and cheapest(rids, day) or nil
+		if c then
+			out.onDay = out.onDay + n
+		else
+			if not nowDone then nowCost, nowDone = cheapest(rids, nil), true end
+			c = nowCost
+			if c then out.now = out.now + n end
+		end
+		if c then
+			out.priced, out.cost = out.priced + n, out.cost + n * c
+		else
+			out.free = out.free + n
+		end
+	end
+	out.each = out.priced > 0 and out.cost / out.priced or nil
+	return out
+end
+
+-- the hover line of a row whose profit counts crafted units (nil when none): "Profit includes crafting cost: 799
+-- crafted x 83s 94c each." + how many went by today's prices / stayed free
+local function units(n) n = math.floor(n + 0.5) return X.Num(n) end
+function X.CraftProfitText(c)
+	if type(c) ~= "table" then return nil end
+	local parts = {}
+	if c.priced > 0 then
+		parts[#parts + 1] = "Profit includes crafting cost: " .. units(c.priced) .. " crafted x " .. X.MoneyPlain(X.Round(c.each)) ..
+			" each (materials at their prices on the day of each sale" .. (c.now >= 0.5 and (", " .. units(c.now) ..
+			" at today's prices: no prices kept for their day") or "") .. ")."
+	end
+	if c.free >= 0.5 then
+		parts[#parts + 1] = units(c.free) .. " crafted counted at no cost: a material has no price."
+	end
+	if #parts == 0 then return nil end
+	return table.concat(parts, " ")
+end

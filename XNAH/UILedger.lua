@@ -6,7 +6,8 @@
 --   Overview      income and spent per day (30 days, a graph; deposits lost too when there were any), profit per week
 --                 (12 weeks, bars), totals for 7 days / 30 days / all (with deposits lost), and your flips (items
 --                 you bought and later sold: best first, worst last)
---   Best sellers  what you sold and bought of each item (sold, income, average price, sell-through)
+--   Best sellers  what you sold and bought of each item (sold, income, average price, profit - crafted items at their
+--                 crafting cost, marked, with a Craft cost column - sell-through)
 --   Recent        every auction house mail read, newest first (sales, purchases, expired, cancelled)
 --   Characters    gold and items of your characters, net worth over time, your bags (UIWealth.lua)
 --   Gold over time  gold per character and in all, net worth, profit per week and its trend (UIGoldHistory.lua)
@@ -26,7 +27,8 @@ local LINES = {
 	{"Spent", "spent", "What you paid for auctions you won or bought."},
 	{"Auction house cut", "cut", "What the auction house kept of your sales."},
 	{"Deposits lost", "lost", function() return UI.DepositsLostTip() end},
-	{"Profit", "profit", "Income minus spent, minus deposits lost on expired or cancelled auctions."},
+	{"Profit", "profit", function() return "Income minus spent, minus deposits lost on expired or cancelled auctions." ..
+		UI.TotalsProfitNote() end},
 	{"Sales", "sales", "Sale mails."},
 	{"Purchases", "buys", "Purchase mails."},
 	{"Auction house time", "ahtime", "How long the auction house window was open (one visit counts at most 6 hours)."},
@@ -57,8 +59,8 @@ local TILES = {
 	{"Gold today", "How much the gold of all your characters here changed today (from the first time XNAH saw it " ..
 		"today). Next to it: their gold now."},
 	{"Gold this week", "How much the gold of all your characters here changed over the last 7 days."},
-	{"Profit this week", "Your auction house sales of the last 7 days after the cut, minus what you bought there, minus " ..
-		"deposits lost on expired or cancelled auctions."},
+	{"Profit this week", function() return "Your auction house sales of the last 7 days after the cut, minus what you " ..
+		"bought there, minus deposits lost on expired or cancelled auctions." .. UI.TotalsProfitNote() end},
 	{"Profit, 4 weeks", "The same over the last 28 days."},
 	{"Gold per AH hour", "Profit of the last 30 days divided by the hours the auction house window was open."},
 	{"Net worth", "Gold and items of all your characters here (and the account bank), items at their auction house " ..
@@ -68,6 +70,33 @@ local TILES = {
 X.Default("goldView", "overview")
 
 local function M(v) return X.Money(v, true) end
+
+-- [[ crafted items in the profit per item ]] (Ledger.lua's finish, X.CraftedCost; setting craftProfit)
+-- the mark after a profit that counts crafting costs, and the row's hover line (also Your items, the item's page,
+-- What changed's tracked items)
+UI.CRAFT_MARK = "|cffc8a2ff*|r"
+function UI.CraftMark(r) return (type(r) == "table" and r.craft) and UI.CRAFT_MARK or "" end
+function UI.CraftRowTip(row) return type(row) == "table" and row.craft and X.CraftProfitText(row.craft) or nil end
+-- the per-item Profit column's hover: what it counts (follows the setting)
+function UI.ItemProfitTip(lead)
+	local base = lead or ("What your sales brought after the cut, minus what the ones you sold cost you (at your " ..
+		"average buying price), minus deposits lost on expired or cancelled auctions of it")
+	if X.CraftProfitOn() then
+		return base .. "; crafted items you sell are counted at their crafting cost (from material prices) for the units " ..
+			"you did not buy (marked " .. UI.CRAFT_MARK .. ": hover the row). An item counts as crafted when one of your " ..
+			"characters knows a recipe that makes it. Farmed or looted ones cost nothing here.\nThe Overview totals do " ..
+			"not take crafting costs off: there the materials you bought on the auction house are already counted as spent."
+	end
+	return base .. ". Units you farmed or crafted cost nothing here (Settings: \"Profit per item: count crafted items " ..
+		"at their crafting cost\" is off)."
+end
+-- the Overview's Profit line: not the same as the profit per item
+function UI.TotalsProfitNote()
+	if not X.CraftProfitOn() then return "" end
+	return "\nCrafting costs are not taken off here: the materials you bought on the auction house are already in " ..
+		"Spent. The Profit per item (Best sellers, Your items) does count crafted items at their crafting cost, so the " ..
+		"two do not add up to the same."
+end
 -- money without colours, short (no copper above 1g)
 local function plain(v) return (X.Money(v, true):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
 local function signed(v)
@@ -153,7 +182,12 @@ local ITEM_COLS = {
 	{"Bought", 56, "RIGHT", text = function(r) return num(r.bought) end, sort = function(r) return r.bought end},
 	{"Avg buy", 86, "RIGHT", text = function(r) return UI.MoneyCell(r.avgBuy and X.Round(r.avgBuy)) end,
 		sort = function(r) return r.avgBuy end},
-	{"Profit", 96, "RIGHT", text = function(r) return signed(r.profit) end, sort = function(r) return r.profit end},
+	{"Profit", 96, "RIGHT", text = function(r) return signed(r.profit) .. UI.CraftMark(r) end, sort = function(r) return r.profit end},
+	{"Craft cost", 76, "RIGHT", text = function(r)
+		if not r.craft then return NONE end
+		if not r.craft.each then return RED .. "no price|r" end
+		return UI.MoneyCell(X.Round(r.craft.each))
+	end, sort = function(r) return r.craft and r.craft.each end},
 	{"Expired", 60, "RIGHT", text = function(r) return num((r.expired or 0) + (r.cancelled or 0)) end,
 		sort = function(r) return (r.expired or 0) + (r.cancelled or 0) end},
 	{"Sell-through", 80, "RIGHT", text = sellThrough, sort = function(r) return r.sellThrough end},
@@ -168,8 +202,14 @@ addTips(ITEM_COLS, {
 	"How many you sold a day over the last 30 days.",
 	"How many you bought.",
 	"What you paid for one, on average.",
-	"What your sales brought after the cut, minus what the ones you sold cost you (at your average buying price). " ..
-		"Ones you farmed or crafted cost nothing here.",
+	function() return UI.ItemProfitTip() end,
+	function()
+		return "What crafting one cost you: its materials at their prices on the day of each sale (else today's), each " ..
+			"at the cheapest of a vendor, the auction house or crafting it, as on the Crafting page. Only for items one of " ..
+			"your characters knows a recipe for, and only the units you sold beyond those you bought. - = not counted " ..
+			"(not one you craft, you bought as many as you sold, or the setting \"Profit per item: count crafted items at " ..
+			"their crafting cost\" is off). \"no price\": a material has no price, so those units count nothing."
+	end,
 	"How many came back to you unsold: ran out (expired) or taken down by you (cancelled).",
 	"Of all you put up, the share that sold: sold / (sold + expired + cancelled). Green: 60% or more. Yellow: 30% or " ..
 		"more. Red: under 30%.",
@@ -436,6 +476,7 @@ UI.AddGoldPage("items", VIEWS[2][2], function(f, w, h)
 	f.tbl = K.Table(f, w, h - 20, fit(ITEM_COLS, w), onRow)
 	-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch)
 	if UI.SearchClickAttach then UI.SearchClickAttach(f.tbl, {name = "Best sellers list"}) end
+	f.tbl.rowTip = UI.CraftRowTip -- (a crafted item's row: the crafting cost its profit counts)
 	f.tbl:SetPoint("TOPLEFT", 0, -20)
 	f.tbl:SortBy(3, true) -- income, most first
 end, function(f)

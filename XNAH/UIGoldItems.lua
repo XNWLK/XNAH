@@ -1,6 +1,6 @@
 -- Your gold view, "Your items" page (UI.AddGoldPage, order 6): your results per item, from the auction house mails
 -- (Ledger.lua): sold, bought, average buying and selling price, total profit, profit of one, average time to sell and
--- sell-through, deposits lost. Read-only; click a row to open the item, right-click for the item menu. Every column
+-- sell-through, deposits lost (crafted items you sell: their crafting cost counts in the profit, X.CraftedCost). Read-only; click a row to open the item, right-click for the item menu. Every column
 -- header tells what it means when you hover it.
 local ADDON, X = ...
 local K, UI = X.K, X.UI
@@ -58,9 +58,11 @@ local COLS = {
 		sort = function(r) return r.avgBuy end},
 	{"Avg sell", 86, "RIGHT", text = function(r) return UI.MoneyCell(r.avgSell and X.Round(r.avgSell)) end,
 		sort = function(r) return r.avgSell end},
-	{"Total profit", 96, "RIGHT", text = function(r) return ((r.sold or 0) > 0 or (r.lost or 0) > 0) and signed(r.profit) or NONE end,
-		sort = function(r) return ((r.sold or 0) > 0 or (r.lost or 0) > 0) and r.profit or nil end},
-	{"Profit each", 86, "RIGHT", text = function(r) return signed(r.profitEach) end, sort = function(r) return r.profitEach end},
+	{"Total profit", 96, "RIGHT", text = function(r)
+		return ((r.sold or 0) > 0 or (r.lost or 0) > 0) and (signed(r.profit) .. UI.CraftMark(r)) or NONE
+	end, sort = function(r) return ((r.sold or 0) > 0 or (r.lost or 0) > 0) and r.profit or nil end},
+	{"Profit each", 86, "RIGHT", text = function(r) return r.profitEach and (signed(r.profitEach) .. UI.CraftMark(r)) or NONE end,
+		sort = function(r) return r.profitEach end},
 	{"Time to sell", 92, "RIGHT", text = timeCell, sort = function(r) return r.timeToSell end},
 	{"Sell-through", 84, "RIGHT", text = sellThrough, sort = function(r) return r.sellThrough end},
 	{"Deposits lost", 90, "RIGHT", text = function(r) return (r.lost or 0) > 0 and (RED .. "-|r" .. M(r.lost)) or NONE end,
@@ -75,10 +77,9 @@ local function tips()
 		"How many you bought on the auction house (from the purchase mails).",
 		"What you paid for one, on average. - = you never bought it there.",
 		"What one sold for, on average, after the auction house cut. - = you never sold it there.",
-		"What your sales brought (after the cut) minus what the units you sold cost you, at your average buying price, " ..
-			"minus deposits lost on expired or cancelled auctions of it. Units you never bought there (farmed, crafted) " ..
-			"cost nothing here.",
-		"Total profit divided by the units you sold (deposits lost included).",
+		UI.ItemProfitTip(),
+		"Total profit divided by the units you sold (deposits lost included" .. (X.CraftProfitOn() and
+			", crafted ones at their crafting cost" or "") .. ").",
 		"How long it took from putting an auction up to its sale, on average. XNAH learns when you put an auction up " ..
 			"from your auctions list at the auction house (open the Auctions tab now and then), so this fills in from " ..
 			(from and ("the day it started counting (" .. from .. ")") or "the day this version is installed") ..
@@ -106,10 +107,13 @@ local function onRow(row, button, rowFrame)
 	if button == "RightButton" then UI.ItemMenu(rowFrame, row.key) else UI.ShowItem(row.key) end
 end
 
--- the rows are made again only after new mails (or a new day)
+-- the rows are made again only after new mails (or a new day), new recipes or new prices (crafted items' profit counts
+-- their crafting cost; not for the prices of a few items) or the setting craftProfit (it fires XNAH_LEDGER)
 local dirty = true
 X.On("XNAH_LEDGER", function() dirty = true end)
 X.On("XNAH_LOGIN", function() dirty = true end)
+X.On("XNAH_RECIPES", function() dirty = true end)
+X.On("XNAH_PRICES", function(kind) if kind ~= "names" and kind ~= "few" then dirty = true end end)
 
 -- the line over the table: how many items, and over all of them the sell-through and the time to sell
 function X.GoldItemsSummary(rows)
@@ -137,6 +141,7 @@ local function build(f, w, h)
 	f.tbl = K.Table(f, w, h - 20, columns, onRow)
 	-- a click also searches the item in the game's auction house (SearchClick.lua, setting listClickSearch)
 	if UI.SearchClickAttach then UI.SearchClickAttach(f.tbl, {name = "Your items list"}) end
+	f.tbl.rowTip = UI.CraftRowTip -- (a crafted item's row: the crafting cost its profit counts; UILedger.lua)
 	f.tbl:SetPoint("TOPLEFT", 0, -20)
 	f.tbl:SortBy(6, true) -- total profit, most first
 	-- the note tells more when hovered

@@ -139,7 +139,12 @@ X.LedgerKeyFor = function(link, name) byName = nil local k = keyFor(link, name) 
 -- [[ the summary per item ]] worked out again only when the ledger changed
 local index, indexDay, covered
 local SPEED_DAYS = 30 -- soldPerDay looks at this many days
-local function invalidate() index = nil end
+-- crafted items' cost per item (X.CraftedCost, CraftHistory.lua), kept per "key|sold|bought" until the ledger, the
+-- recipes or the prices change (not for the prices of a few items: a browse, an item search), or 2 minutes pass
+local crafted, craftedAt = {}, 0
+local function invalidate() index = nil crafted = {} end
+X.On("XNAH_RECIPES", function() crafted = {} end)
+X.On("XNAH_PRICES", function(kind) if kind ~= "names" and kind ~= "few" then crafted = {} end end)
 X.LedgerForget = invalidate -- work the per-item numbers out again on the next call (after entries were added by hand)
 local function buildIndex()
 	index = {}
@@ -158,7 +163,7 @@ local function buildIndex()
 		local s = index[id]
 		if not s then
 			s = {key = e.key, name = e.name, sold = 0, soldValue = 0, bought = 0, boughtValue = 0, expired = 0, cancelled = 0,
-				nSold = 0, nBought = 0, last = 0, sold30 = 0, ttsSum = 0, ttsN = 0, lateSum = 0, lateN = 0, lost = 0}
+				nSold = 0, nBought = 0, last = 0, sold30 = 0, ttsSum = 0, ttsN = 0, lateSum = 0, lateN = 0, lost = 0, days = {}}
 			index[id] = s
 		end
 		if e.t and e.t > s.last then s.last = e.t end
@@ -167,6 +172,8 @@ local function buildIndex()
 	for _, e in ipairs(L.sales) do
 		local s = slot(e)
 		s.sold = s.sold + (e.count or 1)
+		local d = X.Day(e.t or 0) -- (units sold per day: the crafting cost of crafted items goes by the day of the sale)
+		s.days[d] = (s.days[d] or 0) + (e.count or 1)
 		s.soldValue = s.soldValue + (e.money or 0) - (e.cut or 0)
 		s.nSold = s.nSold + 1
 		if (e.t or 0) >= since then s.sold30 = s.sold30 + (e.count or 1) end
@@ -187,13 +194,31 @@ local function buildIndex()
 	end
 	for _, e in ipairs(L.expired) do local s = slot(e) s.expired, s.lost = s.expired + (e.count or 1), s.lost + lostOf(e) end
 	for _, e in ipairs(L.cancelled) do local s = slot(e) s.cancelled, s.lost = s.cancelled + (e.count or 1), s.lost + lostOf(e) end
+	crafted = {}
 	return index
 end
 
+-- the crafting cost of the units sold that your own auction house buys do not cover (X.CraftedCost: only items a
+-- recipe your characters know makes; setting craftProfit), cached
+local function craftedOf(s)
+	if not (s.key and s.sold > s.bought and X.CraftedCost and X.CraftProfitOn and X.CraftProfitOn()) then return nil end
+	local now = GetTime()
+	if now - craftedAt > 120 then crafted, craftedAt = {}, now end
+	local ck = s.key .. "|" .. s.sold .. "|" .. s.bought
+	local hit = crafted[ck]
+	if hit == nil then
+		hit = X.CraftedCost(s.key, s.days, s.sold, s.bought) or false
+		crafted[ck] = hit
+	end
+	return hit or nil
+end
+
 -- the numbers worked out from the sums: averages, sell-through and profit
--- profit = what the sales brought (after the cut) minus what the sold units cost you, at your average buying price
--- (units you never bought - farmed or crafted - cost nothing here), minus the deposits lost on expired or cancelled
--- auctions of it
+-- profit = what the sales brought (after the cut) minus what the sold units cost you, at your average buying price,
+-- minus the deposits lost on expired or cancelled auctions of it. Units sold beyond those you bought: an item one of
+-- your characters crafts (a recipe it knows makes it) costs its crafting cost (setting craftProfit, on by default;
+-- out.craft = X.CraftedCost's answer); anything else (farmed, looted) costs nothing here. Per item only: the totals
+-- (X.LedgerTotals, days, weeks, gold per hour) already count the materials you bought as spent.
 local function finish(s)
 	local out = {sold = s.sold, soldValue = s.soldValue, bought = s.bought, boughtValue = s.boughtValue,
 		expired = s.expired, cancelled = s.cancelled, key = s.key, name = s.name, last = s.last, lost = s.lost or 0}
@@ -202,6 +227,11 @@ local function finish(s)
 	out.avgSell = s.sold > 0 and s.soldValue / s.sold or nil
 	out.avgBuy = s.bought > 0 and s.boughtValue / s.bought or nil
 	out.profit = s.soldValue - (out.avgBuy or 0) * math.min(s.sold, s.bought) - out.lost
+	local craft = craftedOf(s)
+	if craft and (craft.priced > 0 or craft.free > 0) then
+		out.craft = craft
+		out.profit = out.profit - craft.cost
+	end
 	-- units you sold a day over the last 30 days (or over the days since the ledger's first entry, when fewer)
 	out.soldPerDay = (s.sold30 or 0) / (covered or SPEED_DAYS)
 	out.posted = posted
@@ -220,7 +250,8 @@ local SUMS = {"sold", "soldValue", "bought", "boughtValue", "expired", "cancelle
 
 -- X.LedgerItem(key) -> {sold (units), soldValue (copper after the cut), bought, boughtValue, expired, cancelled,
 -- sellThrough (0..1 or nil), avgSell, avgBuy, profit (deposits lost taken off), lost (deposits lost on expired /
--- cancelled auctions), soldPerDay (units you sold a day over the last 30 days, or over the days since the ledger's first
+-- cancelled auctions), craft (crafted units counted at their crafting cost: X.CraftedCost's answer, or nil),
+-- soldPerDay (units you sold a day over the last 30 days, or over the days since the ledger's first
 -- entry when it is younger; 0 when none sold lately), posted (sold + expired +
 -- cancelled units), profitEach (profit / units sold), timeToSell (seconds from putting it up to the sale, average over
 -- the units matched with a posting XNAH saw; nil when none), ttsUnits (those units), ttsAtLeast = true (every posting
@@ -235,10 +266,11 @@ function X.LedgerItem(key)
 	local b = name and idx["n:" .. name:lower()]
 	if not a and not b then return nil end
 	local s = {key = key, name = name, sold = 0, soldValue = 0, bought = 0, boughtValue = 0, expired = 0, cancelled = 0, last = 0, sold30 = 0,
-		ttsSum = 0, ttsN = 0, lateSum = 0, lateN = 0, lost = 0}
+		ttsSum = 0, ttsN = 0, lateSum = 0, lateN = 0, lost = 0, days = {}}
 	for _, part in ipairs({a or false, b or false}) do
 		if part then
 			for _, f in ipairs(SUMS) do s[f] = s[f] + part[f] end
+			for d, n in pairs(part.days or {}) do s.days[d] = (s.days[d] or 0) + n end
 			if part.last > s.last then s.last = part.last end
 		end
 	end

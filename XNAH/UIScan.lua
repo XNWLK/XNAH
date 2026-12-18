@@ -310,9 +310,17 @@ local function buildTipSettings(s, binds, c)
 	get, set = boolSetting("tipDE")
 	c.check(290, -480, "Disenchant value", get, set)
 	get, set = boolSetting("quickAltClick")
-	c.check(10, -538, "Alt-click an item (bags, chat, loot) to show it in XNAH", get, set,
+	c.check(10, -530, "Alt-click an item (bags, chat, loot) to show it in XNAH", get, set,
 		"Alt + left-click. Alt + right-click stays the game's (use the item, sell it to a vendor), so holding Alt to " ..
 		"read XNAH's tooltip lines never opens XNAH by itself.")
+	-- the profit per item of crafted items (CraftHistory.lua, X.CraftedCost; Ledger.lua): the Your gold lists redo
+	s.craftProfit = c.check(10, -553, "Profit per item: count crafted items at their crafting cost", X.CraftProfitOn,
+		X.SetCraftProfit, "On: in the Profit per item (Your gold: Best sellers, Your items; an item's page; What " ..
+		"changed's Your profit), the units you sold beyond those you bought on the auction house cost their crafting " ..
+		"cost (materials at their prices on the day of each sale, else today's) when one of your characters knows a " ..
+		"recipe that makes the item. Those profits get a " .. UI.CRAFT_MARK .. " (hover the row).\nOff: units you did " ..
+		"not buy there cost nothing (the old numbers).\nThe totals (Overview, Profit this week, gold per hour) never " ..
+		"take crafting costs off: the materials you bought on the auction house already count there as spent.")
 	-- items you said never to suggest buying (right-click an item): click one to have it suggested again
 	local hidden = K.Button(s, "", 260, 22, function(self)
 		local items = {{text = "Never suggested as a buy (click to allow again)", isTitle = true}}
@@ -322,7 +330,7 @@ local function buildTipSettings(s, binds, c)
 		if #items == 1 then items[2] = {text = "None - right-click an item: Never suggest buying this", disabled = true} end
 		K.Menu(self, items)
 	end)
-	hidden:SetPoint("TOPLEFT", 10, -572)
+	hidden:SetPoint("TOPLEFT", 10, -577)
 	K.Tooltip(hidden, "Items never suggested", "Items you right-clicked and chose Never suggest buying this. Grey items are never " ..
 		"suggested as buys anyway (except to sell to a vendor).")
 	binds[#binds + 1] = function() hidden:SetText("Never suggested as a buy: " .. #X.IgnoredList()) end
