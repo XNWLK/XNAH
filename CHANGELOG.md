@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.23.2
+
+XNAH's window now sits on the same layer as the game's own windows, so your bags and other windows can come in front of it.
+
+- Whichever window you clicked last is in front, as with the game's own windows (before, XNAH always stayed on top of
+  your bags). XNAH's questions, menus and the click search still show above it.
+- A /reload is enough.
+
 ## v0.23.1
 
 The line at the top now shows how many auctions the last full scan read, next to its items.
