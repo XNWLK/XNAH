@@ -378,11 +378,11 @@ T.scene("46 secure search: the game's hit test puts the button above XNAH's topl
 	local tbl = panel.tbl
 	local row = rowOf(panel, "2589")
 	local win = X.UI.Frame()
-	T.ok("XNAH's window is a toplevel window (as in the game)", win:IsToplevel() and win:GetFrameStrata() == "HIGH")
-	T.check("its row: on the window's layer, level 5 (as /xnah dc said in the game)", row:GetFrameStrata() .. " " .. row:GetFrameLevel(), "HIGH 5")
+	T.ok("XNAH's window is a toplevel window (as in the game)", win:IsToplevel() and win:GetFrameStrata() == "MEDIUM")
+	T.check("its row: on the window's layer, level 5 (as /xnah dc said in the game)", row:GetFrameStrata() .. " " .. row:GetFrameLevel(), "MEDIUM 5")
 	-- the stand-in's hit test itself: a button on the same layer at a higher level loses to the toplevel window's row
 	local probe = W.newFrame("Button", nil, W.env.UIParent)
-	probe:SetFrameStrata("HIGH")
+	probe:SetFrameStrata("MEDIUM")
 	probe:SetFrameLevel(25)
 	T.ok("hit test: same layer, higher level, not toplevel: the row wins (the v0.12.2 failure)", W.hitTop({row, probe}) == row)
 	probe:SetFrameStrata("DIALOG")
@@ -413,8 +413,8 @@ T.scene("46 secure search: the game's hit test puts the button above XNAH's topl
 	n = #W.chat
 	slash("dc")
 	local text = chatSince(n)
-	for _, part in ipairs({"under the mouse: XNAHSearchClick", "button DIALOG / 1", "XNAH's window HIGH / 1 (comes to the front when clicked: yes)",
-		"the row HIGH / 5", "open over the list: nothing", "under the mouse then: XNAHSearchClick"}) do
+	for _, part in ipairs({"under the mouse: XNAHSearchClick", "button DIALOG / 1", "XNAH's window MEDIUM / 1 (comes to the front when clicked: yes)",
+		"the row MEDIUM / 5", "open over the list: nothing", "under the mouse then: XNAHSearchClick"}) do
 		T.ok("dc: " .. part, has(text, part), text)
 	end
 	-- the mouse wheel on the button scrolls the list below

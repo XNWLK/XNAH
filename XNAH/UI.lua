@@ -347,7 +347,7 @@ build = function()
 	frame = CreateFrame("Frame", "XNAHFrame", UIParent, "BackdropTemplate")
 	frame:SetSize(FW, FH)
 	frame:SetPoint("CENTER")
-	frame:SetFrameStrata("HIGH")
+	frame:SetFrameStrata("MEDIUM") -- the layer of the game's own windows (bags, the AH): whichever was clicked last is in front
 	frame:SetToplevel(true)
 	K.Backdrop(frame, K.colors.bg)
 	frame:EnableMouse(true)
