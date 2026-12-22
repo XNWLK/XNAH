@@ -1,5 +1,50 @@
 # Changelog
 
+## v0.24.0
+
+A big round of fixes: failed scans no longer look finished, usual prices follow real price moves, and syncing accounts keeps the whole price history.
+
+**Scans and prices**
+
+- A full scan that was refused or interrupted no longer shows as done. The chat says what happened and when to try
+  again. An empty or far too small answer from the server no longer marks everything as sold out.
+- When a price really moves more than four times, the usual price and the graphs follow after about three days
+  (before, the new price was taken for a mistake for weeks).
+- "Gold listed" in Trends shows what the auction house is really worth; a few absurd listings no longer count. The
+  line starts fresh with your next full scan.
+- Browsing gear with random bonuses saves the lowest price and the full number listed.
+- If the game gives no realm number, your prices, sales and characters stay together under one realm.
+- The automatic check of stack prices needs three items that agree before it changes anything.
+
+**Buying and the window**
+
+- Buy cheapest now: when the price jumps, the button turns red and needs one extra press. Tick box in Settings.
+- Drag the window away from the auction house and it stays where you put it ("Dock beside the auction house" in Settings
+  puts it back). With a large UI scale it opens fully on the screen.
+- A bag lying over XNAH's lists gets its clicks again.
+- Greyed-out buttons say why they are off, right-click menus stay on the screen, and new users see the first steps.
+- "Never suggest buying this" is gone: it no longer did anything.
+
+**Your gold and crafting**
+
+- Equal sales or purchases that arrive close together each count, once XNAH has checked that the game's mail times are
+  reliable. When it is not sure, a mail counts once, never twice.
+- Crafting costs no longer treat a vendor's few pieces as endless: the auction house price is used when it is known.
+
+**Deleting data**
+
+- `/xnah forget` and "Delete price data" delete only prices and price history. `/xnah forget all` and "Delete everything"
+  delete all data of the realm. Both ask first and say what goes.
+
+**XNAH-Sync (the separate PC program)**
+
+- It joins the price history of all your accounts. Before, it kept the history of only one account per item, and days
+  could get lost. READ ME.txt says how to bring them back from old backups.
+- If it is stopped or fails, nothing is lost. With nothing new it changes nothing, and it is much faster.
+- If you use it, download the new version.
+
+A /reload is enough.
+
 ## v0.23.2
 
 XNAH's window now sits on the same layer as the game's own windows, so your bags and other windows can come in front of it.
