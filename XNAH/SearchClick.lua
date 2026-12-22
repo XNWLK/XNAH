@@ -15,7 +15,7 @@
 --     window, so XNAH's window never becomes "protected" itself. It is laid over a row when the mouse comes onto it,
 --     after each redraw of the list, and by a small watcher (10 times a second, only while the auction house is open)
 --     that finds the row under the mouse when no hover told us (the mouse already on a row, the button gone away).
---   * It lies on the DIALOG layer of the screen (set once when it is made), one layer above XNAH's window (HIGH).
+--   * It lies on the DIALOG layer of the screen (set once when it is made), above XNAH's window (MEDIUM).
 --     v0.12.2 put it on the window's own layer, at a higher level, and the game still gave the clicks to the row:
 --     XNAH's window is a "toplevel" window (it comes to the front when clicked), and the game puts such a window, with
 --     everything in it, above the other frames of its layer whatever their level. A higher layer always wins.
@@ -23,6 +23,14 @@
 --     says that row is the top frame under the mouse, and it goes away when anything else becomes the top frame there
 --     (a menu, a dialog, a game window), or when XNAH's own menu or dialogs or one of the game's pop-up boxes is open
 --     over it.
+--   * A bag lying over the list (after v0.23.2): bags are on XNAH's window's layer, so under this button, and the game
+--     only names the TOP frame under the mouse: with the button there, what is below it cannot be asked. So the button
+--     covers the whole row but takes the mouse only within AREA of the point where the game last said "the row is on
+--     top" (SetHitRectInsets). Slide further along the row and the mouse leaves it, as it does from row to row: the game
+--     then says what is there, the row (the button takes the mouse around the new point) or the bag (the button goes
+--     away). While a mouse button is held the whole row counts, so clicks and drags are as before. And when a window
+--     newly appears under a resting mouse (a bag opened by its key), the button steps aside for a moment and the game
+--     is asked again (newWindow, only looked at while the button is shown).
 --   * Everything you do on it is passed on to the row below: the hover (tooltip), a click (shows the item), a
 --     right-click (the item menu), pressing and dragging (your own order).
 --   * Its "PreClick" (XNAH's code, run by the game just BEFORE the secure part of a click, on its own) decides what the
@@ -75,6 +83,10 @@ local ARM_TIME = 60    -- seconds: a click after the search opens the item's pag
 local EXPECT_TIME = 6  -- seconds: the answer of the search must come within this time to arm that click
 local PENDING_TIME = 3 -- seconds: a click's search counts as on its way (no second search of it) until its answer
 local WATCH_EVERY = 0.1
+local AREA = 12          -- how far around the mouse the button takes it (screen units; a bag slot is about 37)
+local ASK_TIME = 0.25    -- seconds: how long the game may still name the button after it was hidden
+local ASK_MOST = 3
+local WINDOW_EVERY = 0.3 -- seconds: how often a resting mouse is checked for a window that newly appeared under it
 local HINT = " once more in XNAH's list to open its page in the auction house."
 
 local catcher    -- the one secure button
@@ -88,6 +100,14 @@ local over       -- the row frame it lies over now
 local stray      -- {t, e}: a click took XNAH to another view (its row went away): the second click of a double-click
                  -- is not passed to what lies there now
 local placed     -- where it was put ("left,bottom,width,height" in screen units)
+local rect       -- the same as numbers {left, bottom, width, height}
+local centre     -- {x, y}: where the mouse was when the game last said the row is on top there (nil: the whole row counts)
+local pressed    -- a mouse button went down on it: the whole row counts until it is let go
+local around     -- [frame] = true: the windows under the mouse at the last look (nil: not looked yet)
+local asking     -- the windows it stepped aside for just now
+local harmless = setmetatable({}, {__mode = "k"}) -- [frame] = how often the row was still on top after stepping aside for it
+local hiddenAt = -100 -- when it was last hidden
+local asked = 0  -- how often it stepped aside because a window appeared under the mouse (/xnah dc)
 local last       -- the last left click that was a click: {row, key, t, on = "button" or "row"}
 local stuck      -- it could not be hidden (combat had already started): hidden after combat
 local passing    -- PreClick is passing a click on to the row (then it is not a click that reached the row itself)
@@ -211,7 +231,65 @@ local function blockedAt(row)
 	if why then return why end
 	local top = topFocus()
 	if top and top ~= catcher and not within(top, row) then return "the top frame under the mouse is " .. frameName(top) end
+	-- (just hidden, and the game still names it: what lies there is known from the next frame on; at most ASK_TIME)
+	if top and top == catcher and not catcher:IsShown() and GetTime() - hiddenAt < ASK_TIME then return "the game is asked what lies there" end
 	return nil
+end
+-- [[ how much of it takes the mouse ]] AREA around the point where the game last said the row is on top; everything =
+-- the whole of it. (Only the part that takes the mouse changes, not its place or size.)
+local function setArea(everything)
+	if not catcher or not rect or inCombat() then return end
+	local l, r, t, b = 0, 0, 0, 0
+	if centre and not everything then
+		local w, h = rect[3], rect[4]
+		local x = math.max(0, math.min(w, centre[1] - rect[1]))
+		local y = math.max(0, math.min(h, centre[2] - rect[2]))
+		l, r = math.max(0, x - AREA), math.max(0, w - x - AREA)
+		b, t = math.max(0, y - AREA), math.max(0, h - y - AREA)
+	end
+	X.Try(catcher.SetHitRectInsets, catcher, l, r, t, b)
+end
+local function mousePoint()
+	local ok, x, y = pcall(GetCursorPosition)
+	local s = UIParent:GetEffectiveScale()
+	x, y = ok and X.Plain(x), ok and X.Plain(y)
+	if type(x) ~= "number" or type(y) ~= "number" or not s or s <= 0 then return nil end
+	return {x / s, y / s}
+end
+-- [[ a window that newly appeared under the mouse ]] the windows (children of the screen, and of the see-through frames
+-- that only hold windows, as the game's bags have one) that are shown under the mouse now, only read
+local function shownHere(fr) -- shown under the mouse (not a tooltip), and whether it takes the mouse
+	if fr == catcher or not X.Plain(fr:IsVisible()) or not X.Plain(fr:IsMouseOver()) or fr:GetFrameStrata() == "TOOLTIP" then return false end
+	return true, X.Plain(fr:IsMouseEnabled())
+end
+local function windowsHere()
+	local out = {}
+	local function look(parent, depth)
+		for _, fr in ipairs({parent:GetChildren()}) do
+			local ok, here, takes = pcall(shownHere, fr)
+			if ok and here then
+				out[fr] = true
+				if not takes and depth < 2 then pcall(look, fr, depth + 1) end
+			end
+		end
+	end
+	pcall(look, UIParent, 1)
+	return out
+end
+-- true: some appeared since the last look (a window that turned out to lie behind the row ASK_MOST times is no longer
+-- asked about: an effect that follows the mouse and comes and goes would make the button flicker)
+local function newWindow()
+	local before = around
+	around = windowsHere()
+	if not before then return false end
+	asking = nil
+	for fr in pairs(around) do
+		if not before[fr] and (harmless[fr] or 0) < ASK_MOST then
+			asking = asking or {}
+			asking[#asking + 1] = fr
+		end
+	end
+	return asking ~= nil
 end
 -- the game's row data (a browse result: {itemKey = {itemID, itemSuffix ...}}) is of this item
 local function isItem(itemKey, key)
@@ -335,8 +413,9 @@ local function hide()
 	end
 	if over then X.Try(over.UnlockHighlight, over) end
 	over, cur, placed, stuck = nil, nil, nil, false
+	rect, centre, pressed, around = nil, nil, nil, nil
 	if catcher:GetAttribute("type") ~= nil then catcher:SetAttribute("type", nil) end
-	if catcher:IsShown() then catcher:Hide() end
+	if catcher:IsShown() then hiddenAt = GetTime() catcher:Hide() end
 	catcher:ClearAllPoints()
 	return true
 end
@@ -553,7 +632,15 @@ local function make()
 	b:SetScript("PostClick", postClick)
 	-- pressing and letting go: passed on to the row (dragging your own order); not to a button (Search AH)
 	local function onRow() local r = over if r and cur and cur.kind == "table" then return r end end
-	b:SetScript("OnMouseDown", function(_, button) local r = onRow() if r then run(r:GetScript("OnMouseDown"), r, button) end end)
+	b:SetScript("OnMouseDown", function(_, button)
+		pressed = true
+		setArea(true)
+		-- (a press on XNAH's window brings it to the front; this button is not part of the window, so it is done here)
+		local win = UI.Frame and UI.Frame()
+		if win and win:IsShown() and not inCombat() then X.Try(win.Raise, win) end
+		local r = onRow()
+		if r then run(r:GetScript("OnMouseDown"), r, button) end
+	end)
 	b:SetScript("OnMouseUp", function(_, button) local r = onRow() if r then run(r:GetScript("OnMouseUp"), r, button) end end)
 	b:SetScript("OnEnter", function() local r = over if r then run(r:GetScript("OnEnter"), r) end end)
 	b:SetScript("OnLeave", function(self)
@@ -564,7 +651,8 @@ local function make()
 	-- while shown: goes away when the row, the auction house or the mouse leaves; follows the row if it moved. "The
 	-- mouse left" = neither on the button nor on its row (a button placed this very frame may not know its own place
 	-- yet; the row does)
-	b:SetScript("OnUpdate", function(self)
+	local look = 0
+	b:SetScript("OnUpdate", function(self, elapsed)
 		if inCombat() then return end
 		local r = over
 		if not (r and r:IsVisible() and searchBar()) then hide() return end
@@ -572,6 +660,20 @@ local function make()
 			run(r:GetScript("OnLeave"), r)
 			hide()
 			return
+		end
+		if pressed and not buttonsHeld() then
+			pressed = nil
+			setArea()
+		end
+		look = look - (elapsed or 0)
+		if look <= 0 and not buttonsHeld() then
+			look = WINDOW_EVERY
+			if newWindow() then
+				asked = asked + 1
+				run(r:GetScript("OnLeave"), r)
+				hide()
+				return
+			end
 		end
 		UI.SearchClickPlace(r)
 	end)
@@ -610,6 +712,14 @@ function UI.SearchClickPlace(row)
 	if e.opts.cover and w > e.opts.cover then w = e.opts.cover end -- (a button at the row's right end keeps its clicks)
 	local s = (row:GetEffectiveScale() or 1) / screen
 	local where = string.format("%.1f,%.1f,%.1f,%.1f", l * s, b * s, w * s, h * s)
+	-- the game says what is on top under the mouse: the row (not this button) = it takes the mouse around this point
+	-- from now on. (The game cannot tell: the whole row, as before.)
+	local top = topFocus()
+	local again = over ~= row or not catcher:IsShown() or (top ~= nil and top ~= catcher and not buttonsHeld())
+	if again then
+		centre = top ~= nil and mousePoint() or nil
+		around = nil
+	end
 	if over ~= row then
 		if over then X.Try(over.UnlockHighlight, over) end
 		over = row
@@ -620,8 +730,17 @@ function UI.SearchClickPlace(row)
 		catcher:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", l * s, b * s)
 		catcher:SetSize(w * s, h * s)
 		placed = where
+		rect = {l * s, b * s, w * s, h * s}
+		again = true
 	end
+	if again then setArea(pressed) end
 	away = nil
+	if asking then -- (it stepped aside and the row is on top: those windows, when still under the mouse, lie behind it)
+		for _, fr in ipairs(asking) do
+			if visible(fr) and X.Plain(X.Try(fr.IsMouseOver, fr)) then harmless[fr] = (harmless[fr] or 0) + 1 end
+		end
+		asking = nil
+	end
 	X.Try(row.LockHighlight, row) -- (the row looks hovered: the mouse is on the button above it)
 	if not catcher:IsShown() then catcher:Show() end
 end
@@ -723,7 +842,7 @@ function UI.SearchClickAttach(t, o)
 	t.xnahSearchClick = true
 	entries[#entries + 1] = {kind = "table", frame = t, opts = o}
 	t.onRowEnter = function(row)
-		if over == row and catcher and catcher:IsShown() then return end
+		if over == row and catcher and catcher:IsShown() and topFocus() == catcher then return end
 		UI.SearchClickPlace(row)
 	end
 	if not o.page and t.doubleClickTip == nil then t.doubleClickTip = clickTip end
@@ -749,7 +868,7 @@ function UI.SearchClickAttachButton(b, o)
 	b.xnahSearchClick = true
 	entries[#entries + 1] = {kind = "button", frame = b, opts = o or {}}
 	b:HookScript("OnEnter", function(self)
-		if over == self and catcher and catcher:IsShown() then return end
+		if over == self and catcher and catcher:IsShown() and topFocus() == catcher then return end
 		UI.SearchClickPlace(self)
 	end)
 end
@@ -891,6 +1010,10 @@ function X.SearchClickReport(arg)
 		return string.format("button shown: %s, size %s x %s, at left %s bottom %s (screen units)", yes(catcher:IsShown()),
 			w and string.format("%.0f", w) or "?", h and string.format("%.0f", h) or "?",
 			l and string.format("%.0f", l) or "?", b and string.format("%.0f", b) or "?")
+	end)
+	add(function()
+		return "it takes the mouse: " .. (centre and ("within " .. AREA .. " of the point where the game last said the row is on top") or "on the whole row") ..
+			"; stepped aside for a window that appeared under the mouse: " .. asked .. " times"
 	end)
 	add(function()
 		if not over then return "button lies over: no row" end

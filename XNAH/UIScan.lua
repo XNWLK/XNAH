@@ -40,12 +40,8 @@ local function updateScanBox(p)
 		b.barText:SetText("")
 	end
 	b.text:SetText(s.text or (idle and "|cff999999No scan running.|r" or ""))
-	local r = X.Realm()
-	local lastFull
-	for i = #r.scans, 1, -1 do
-		if r.scans[i].kind == "full" then lastFull = r.scans[i] break end
-	end
-	local line = "Last full scan: " .. X.Ago(r.lastFull)
+	local when, lastFull = UI.LastFullScan()
+	local line = "Last full scan: " .. X.Ago(when)
 	if lastFull and lastFull.auctions then line = line .. "  (" .. X.Num(lastFull.auctions) .. " auctions, " .. X.Num(lastFull.items or 0) .. " items)" end
 	b.last:SetText("|cff999999" .. line .. "|r")
 end
@@ -225,8 +221,12 @@ local function buildWindowSettings(s, c)
 	get, set = boolSetting("openWithAH")
 	c.check(10, -242, "Open with the auction house", get, set,
 		"XNAH's window opens by itself beside the auction house window (and closes with it). Opened by hand, it stays.")
+	c.check(290, -242, "Dock beside the auction house", function() return X.S().dockAH ~= false end, UI.SetDock,
+		"On: while the auction house is open, XNAH's window sticks to its right side, made smaller when there is not " ..
+		"room enough. When it does not fit there at all, it opens on its own spot.\nOff: it opens where you last put it. " ..
+		"Dragging the docked window away switches this off.")
 	get, set = boolSetting("debug")
-	c.check(290, -242, "Debug messages in chat", get, set)
+	c.check(290, -266, "Debug messages in chat", get, set)
 	c.check(10, -266, "Extra columns in the auction house lists", function() return X.S().ahColumns end, function(on)
 		X.S().ahColumns = on
 		if X.AHPanel then X.AHPanel.FillLists() end
@@ -271,7 +271,7 @@ local function buildWindowSettings(s, c)
 		"(The Auction house size page counts whole scans and is the same either way.)")
 end
 
--- the lines XNAH adds to item tooltips, alt-click, items never suggested
+-- the lines XNAH adds to item tooltips, alt-click, crafted items in the profit, the price jump question
 local function buildTipSettings(s, binds, c)
 	c.title("Item tooltips", -386)
 	-- when the lines show (Tooltip.lua: X.TooltipMode / X.SetTooltipMode, settings tooltip + tipAlt)
@@ -321,19 +321,11 @@ local function buildTipSettings(s, binds, c)
 		"recipe that makes the item. Those profits get a " .. UI.CRAFT_MARK .. " (hover the row).\nOff: units you did " ..
 		"not buy there cost nothing (the old numbers).\nThe totals (Overview, Profit this week, gold per hour) never " ..
 		"take crafting costs off: the materials you bought on the auction house already count there as spent.")
-	-- items you said never to suggest buying (right-click an item): click one to have it suggested again
-	local hidden = K.Button(s, "", 260, 22, function(self)
-		local items = {{text = "Never suggested as a buy (click to allow again)", isTitle = true}}
-		for _, key in ipairs(X.IgnoredList()) do
-			items[#items + 1] = {text = X.ItemText(key), func = function() X.SetIgnored(key, false) end}
-		end
-		if #items == 1 then items[2] = {text = "None - right-click an item: Never suggest buying this", disabled = true} end
-		K.Menu(self, items)
-	end)
-	hidden:SetPoint("TOPLEFT", 10, -577)
-	K.Tooltip(hidden, "Items never suggested", "Items you right-clicked and chose Never suggest buying this. Grey items are never " ..
-		"suggested as buys anyway (except to sell to a vendor).")
-	binds[#binds + 1] = function() hidden:SetText("Never suggested as a buy: " .. #X.IgnoredList()) end
+	-- Buy cheapest now (Buy.lua, setting buyJump): one more press when the price jumps
+	c.check(10, -577, "Buy cheapest now: ask again when the price jumps", function() return X.S().buyJump ~= false end,
+		function(on) X.S().buyJump = on end, "On: when the next auction costs clearly more (over 1.5 times) than the last " ..
+		"one you bought in a row or than its usual price, the button turns red and needs one more press.\n" ..
+		"Off: every press buys at the price on the button.")
 end
 
 local function buildSettings(p)
@@ -384,21 +376,27 @@ local function build(p)
 	p.size:SetPoint("TOPLEFT", 0, -H + 34)
 	p.size:SetWidth(LEFT_W - 180)
 	p.size:SetWordWrap(false)
-	local del = K.Button(p, "Delete this realm's data", 160, 22, function()
-		local realm = X.realmKey or X.RealmKey()
-		X.Confirm("Delete all price data of " .. realm .. "? The price history cannot be brought back.", function()
-			X.db.realms[realm] = nil
-			X.Realm()
-			X.Fire("XNAH_PRICES")
-			X.Print("price data of " .. realm .. " deleted")
-		end)
-	end)
-	del:SetPoint("TOPLEFT", LEFT_W - 160, -H + 40)
 	-- the Your data window (UIData.lua): data health, slim down, export
 	local data = K.Button(p, "Your data ...", 160, 22, function() if UI.OpenData then UI.OpenData() end end)
-	data:SetPoint("TOPLEFT", LEFT_W - 160, -H + 70)
+	data:SetPoint("TOPLEFT", LEFT_W - 160, -H + 100)
 	K.Tooltip(data, "Your data", "How big and how old the saved data is, what takes the room, Slim down (removes items " ..
 		"not seen for a long time), and copying prices, sales and gold into a spreadsheet. Also: /xnah data")
+	-- deleting this realm's data (Core.lua, as /xnah forget and /xnah forget all): only the prices, or everything
+	local function realm() return X.realmKey or X.RealmKey() end
+	local prices = K.Button(p, "Delete price data", 160, 22, function()
+		local rk = realm()
+		X.Confirm(X.ForgetPricesText(rk), function() X.ForgetPrices(rk) end)
+	end)
+	prices:SetPoint("TOPLEFT", LEFT_W - 160, -H + 70)
+	K.Tooltip(prices, "Delete price data", "Deletes this realm's prices and price history (asks first). Your sales, " ..
+		"purchases, gold history and notes stay. Also: /xnah forget")
+	local all = K.Button(p, "Delete everything", 160, 22, function()
+		local rk = realm()
+		X.Confirm(X.ForgetRealmText(rk), function() X.ForgetRealm(rk) end)
+	end)
+	all:SetPoint("TOPLEFT", LEFT_W - 160, -H + 40)
+	K.Tooltip(all, "Delete everything", "Deletes all data of this realm (asks first): prices, and also your sales, " ..
+		"purchases, gold history and notes on graphs. Also: /xnah forget all")
 	buildSettings(p)
 end
 

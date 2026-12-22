@@ -84,7 +84,8 @@ local TRACKED = {
 		return UI.MoneyCell(r.price, r.stale)
 	end, sort = function(r) return r.price end},
 	{"Usual", 84, "RIGHT", text = function(r) return money(r.usual) end, sort = function(r) return r.usual end},
-	{"Vs usual", 60, "RIGHT", text = function(r) return pctCell(r.vs) end, sort = function(r) return r.vs end},
+	-- (r.vs: how far from the usual price in %, 0 = as usual; shown as everywhere in XNAH: 100% = as usual)
+	{"% usual", 60, "RIGHT", text = function(r) return UI.UsualPct(r.vs and r.vs + 100) end, sort = function(r) return r.vs end},
 	{"Since visit", 66, "RIGHT", text = function(r) return pctCell(r.period) end, sort = function(r) return r.period end},
 	{"7 days", 56, "RIGHT", text = function(r) return pctCell(r.c7) end, sort = function(r) return r.c7 end},
 	{"30 days", 56, "RIGHT", text = function(r) return pctCell(r.c30) end, sort = function(r) return r.c30 end},
@@ -107,8 +108,7 @@ local TRACKED_TIPS = {
 	"Its market value at the last scan or search (the typical price of the cheapest listings). Grey: the price is old. " ..
 		"\"none listed\": none were up for sale then.",
 	"Its usual price: the average of the last 30 days (else 7 or 3 days).",
-	"The price now against the usual price: +20% = 20% dearer than usual (a good time to sell), -20% = 20% cheaper " ..
-		"(a good time to buy).",
+	"The price now against the usual price. " .. UI.USUAL_TIP,
 	function()
 		return "How much its price moved in the period picked above (" .. (RANGES[X.S().trendsChangesRange] or RANGES[1])[1]:lower() ..
 			"): the price now against its price at the start of the period. A dash: no price then."
@@ -146,7 +146,9 @@ local function trackedRow(key, i, items, from)
 	if r.price and it then
 		local before = X.TrendsPointBefore(it, from, from - 8 * DAY)
 		local p0 = before and (before[3] or before[2])
-		if p0 and p0 > 0 and not X.CrazyPrice(r.price, p0) then r.period = (r.price / p0 - 1) * 100 end
+		-- (over 4 times off the price then: only when it is a real new price, not one silly listing; X.Stats)
+		local real = st and st.since and not X.CrazyPrice(r.price, st.typical)
+		if p0 and p0 > 0 and (real or not X.CrazyPrice(r.price, p0)) then r.period = (r.price / p0 - 1) * 100 end
 	end
 	if X.PriceChange then r.c7, r.c30 = X.PriceChange(key, 7), X.PriceChange(key, 30) end
 	r.rate = X.SaleRate and X.SaleRate(key) or nil
@@ -296,23 +298,27 @@ refresh = function(page)
 	local res, busy, progress = X.TrendsChanges(KINDS[ri], from)
 	-- the tracked items need no slow work: shown at once (from the start the lists use, once they have one)
 	fillTracked(page, ri, res and res.from or from)
+	local noScan = UI.NoFullScan()
+	local first = "No full scan yet. Open the auction house and press Full scan at the top of this window."
 	if not res then
 		for _, l in ipairs(page.lists) do
-			l.tbl:SetRows({}, busy and "Working it out ..." or "No prices yet.")
+			l.tbl:SetRows({}, busy and "Working it out ..." or (noScan and first or "No prices yet."))
 			l.count:SetText("")
 		end
-		page.since:SetText(GREY .. (progress or "") .. "|r")
+		page.since:SetText(noScan and not busy and (GOLD .. "Do a full scan first. What moved shows here from the second scan on.|r") or
+			(GREY .. (progress or "") .. "|r"))
 		return busy and "working ..." or nil
 	end
 	local total = 0
 	local picked = X.TrendsPickerOn()
 	for _, l in ipairs(page.lists) do
 		local rows = res[l.def[1]] or {}
-		l.tbl:SetRows(rows, picked and (l.def[7] .. " (among the items picked above)") or l.def[7])
+		l.tbl:SetRows(rows, noScan and first or (picked and (l.def[7] .. " (among the items picked above)") or l.def[7]))
 		l.count:SetText(#rows > 0 and X.Num(#rows) or "")
 		total = total + #rows
 	end
 	local text = "Since " .. X.Date(res.from, "%b %d %H:%M") .. " (" .. X.Ago(res.from) .. ")"
+	if noScan then text = GOLD .. "Do a full scan first. What moved shows here from the second scan on.|r   " .. text end
 	if ri == 1 and not visitFrom then text = text .. GREY .. " - your first visit: the last 24 hours|r" end
 	text = text .. GREY .. "   " .. X.Num(res.seen) .. " items seen since then|r"
 	local shown = X.TrendsOutsideText(res.outside)

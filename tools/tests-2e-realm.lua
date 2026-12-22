@@ -10,6 +10,7 @@ table.insert(W.onReset, function() W.realmID = nil end)
 T.scene("realm: shard names and both factions join one realm key", function()
 	local X = W.start()
 	W.realm = "CAMWOW EU5 Realm 4 PvP"
+	X.db.realms, X.db.lastRealm = {}, nil -- (a new user on this realm: the first name used stays, tests-65)
 	X = W.reload()
 	local shardKey = X.RealmKey()
 	T.check("without a realm ID the shard name is used", shardKey, "CAMWOW EU5 Realm 4 PvP")
@@ -59,6 +60,7 @@ end)
 
 T.scene("realm: the game does not know the realm at login - nothing is filed under a blank name, history comes back", function()
 	local X = W.start()
+	X.db.lastRealm = nil -- (this data has none)
 	-- Xn's saved data after v0.7.2: the history under "Realm 6946-Alliance", newer scans under blank names, an alt's
 	-- realm 6940 with an older scan
 	X.realmKey = "Realm 6946-Alliance"

@@ -413,7 +413,9 @@ T.scene("45 click search: a single click searches through the game's own code, a
 	local X, panel, f = setup()
 	T.ok("on by default", X.S().listClickSearch == true)
 	local box = f.SearchBar.SearchBox
-	T.ok("the Items hint says what a click does", has(W.plain(panel.hint.text or ""), "click: search it in the auction house; double-click: open its page there"), panel.hint.text)
+	X.Realm().lastFull = X.Now() -- (without a full scan the hint shows the first steps instead: tests-68)
+	X.UI.Refresh(true)
+	T.ok("the Items hint says what a click does", has(W.plain(panel.hint.text or ""), "a click on a tracked item searches it there and a double-click opens its page"), panel.hint.text)
 	local c = onRow(X, rowOf(panel, "2589"))
 	if not c then T.ok("a secure button", false) return end
 	T.ok("the row's hover says what a click does", has(tipText(), "Click: search it in the auction house; double-click: open its page there"), tipText())
@@ -587,9 +589,10 @@ T.scene("45 click search: the setting off gives the v0.12.3 way (from the Settin
 	box:Click()
 	W.advance(0.3)
 	T.check("off", X.S().listClickSearch, false)
+	X.Realm().lastFull = X.Now() -- (as above)
 	X.UI.Open("items")
 	W.advance(0.3)
-	T.ok("off: the Items hint says double-click", has(W.plain(panel.hint.text or ""), "double-click: search it in the auction house"), panel.hint.text)
+	T.ok("off: the Items hint says double-click", has(W.plain(panel.hint.text or ""), "a double-click on a tracked item searches it there, and the next click opens its page"), panel.hint.text)
 	local c = onRow(X, rowOf(panel, "2589"))
 	if not c then T.ok("a secure button", false) return end
 	T.ok("off: the row's hover says double-click", has(tipText(), "Double-click: search it in the auction house (then a click opens its page there)"), tipText())

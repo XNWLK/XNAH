@@ -201,6 +201,8 @@ X.CRAFT_COOLDOWNS = { -- recipe (spell) -> hours between crafts on WoW Forever
 	[11479] = 1, [11480] = 1,        -- Iron to Gold, Mithril to Truesilver
 	[25146] = 0.2,                   -- Elemental Fire
 }
+-- a vendor with only a few in stock ("lim", Vendor.lua) is no way to buy the many a crafter needs: its price counts only
+-- when no auction house price is known; X.RecipeParts still names it as a hint.
 -- the cheapest way to get one of an item: returns copper, how ("vendor" / "ah" / "craft"), and for "craft" the recipe
 local costCache, costAt = {}, -100
 local function clearCosts() costCache = {} end
@@ -212,11 +214,11 @@ local function reagentCost(id, depth, visiting)
 	local hit = costCache[id]
 	if hit then return hit[1], hit[2], hit[3] end
 	local best, how, via
-	local vb = X.VendorBuy(id)
-	if vb and X.S().vendorBuyFirst then best, how = vb, "vendor" end
+	local vb, info = X.VendorBuy(id)
+	if vb and X.S().vendorBuyFirst and not info.lim then best, how = vb, "vendor" end
 	local ah = X.Price(tostring(id))
 	if ah and (not best or ah < best) then best, how = ah, "ah" end
-	if vb and not X.S().vendorBuyFirst and not best then best, how = vb, "vendor" end
+	if vb and not best then best, how = vb, "vendor" end
 	if depth < 3 and not visiting[id] then
 		visiting[id] = true
 		for _, rid in ipairs(X.RecipesFor(id)) do
@@ -255,14 +257,17 @@ function X.CraftCost(itemID, gameOnly)
 	end
 	return best, bestRid, bestMissing
 end
--- the reagents of a recipe with their prices, for the detail page: {{id, count, unit, how, total}}
+-- the reagents of a recipe with their prices, for the detail page: {{id, count, unit, how, total,
+-- vendor (what a vendor sells one for, copper, when known), limited = true (that vendor has only a few)}}
 function X.RecipeParts(rid)
 	local r = X.Recipe(rid)
 	if not r then return {} end
 	local out = {}
 	for _, re in ipairs(r.r) do
 		local unit, how = X.ReagentCost(re[1])
-		out[#out + 1] = {id = re[1], count = re[2], unit = unit, how = how, total = unit and unit * re[2] / (r.n or 1)}
+		local vendor, info = X.VendorBuy(re[1])
+		out[#out + 1] = {id = re[1], count = re[2], unit = unit, how = how, total = unit and unit * re[2] / (r.n or 1),
+			vendor = vendor, limited = info and info.lim or nil}
 	end
 	return out
 end
@@ -321,10 +326,11 @@ end
 -- X.IngredientsPlan(rid) -> {rid, name, list = {{key, id, depth, tracked}} (recipe order, each crafted ingredient
 -- followed by its materials, each item once), vendor = {key, ...}, bad = reagents with no item ID, total} or nil, why.
 local function boughtFromVendor(id)
-	local vb = X.VendorBuy(id)
+	local vb, info = X.VendorBuy(id)
 	if not vb then return false end
 	local ah = X.Price(tostring(id))
 	if not ah then return true end -- only a vendor sells it
+	if info.lim then return false end -- (only a few in stock: the cost takes the auction house price)
 	return (X.S().vendorBuyFirst and vb <= ah) and true or false
 end
 -- the recipe whose materials come along: of the normal recipes the one the cost picks; a waiting-time craft

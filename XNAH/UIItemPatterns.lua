@@ -105,6 +105,10 @@ function UI.PatternSummary(grid, mode)
 	if mode == "supply" then
 		return "Scarcest: " .. at(grid.scarce, "qpct", true) .. GREY .. "   Most listed: |r" .. at(grid.plenty, "qpct", true)
 	end
+	-- (one time slot only, or all the same price: nothing to name yet)
+	if not grid.cheap or not grid.dear or grid.cheap.cell.pct >= grid.dear.cell.pct then
+		return GREY .. "Cheapest and dearest time: scan at other times too.|r"
+	end
 	return "Cheapest: " .. at(grid.cheap, "pct") .. GREY .. "   Dearest: |r" .. at(grid.dear, "pct")
 end
 

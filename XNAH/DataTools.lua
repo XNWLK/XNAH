@@ -235,7 +235,7 @@ function X.DataHealthBuilder()
 			res.lastTracked = sc.t
 		end
 	end
-	res.lastFull = r.lastFull or (res.lastFullScan and res.lastFullScan.t)
+	res.lastFull = res.lastFullScan and res.lastFullScan.t or r.lastFull -- (as UI.LastFullScan: a scan that was saved)
 	local L = r.ledger or {}
 	res.sales, res.buys = #(L.sales or {}), #(L.buys or {})
 	local keys = {}

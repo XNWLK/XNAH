@@ -114,7 +114,7 @@ local function refresh(p)
 	p.help:SetText(GREY .. "Worth = auction house price after the cut (soulbound: what a vendor pays). Open your bank and " ..
 		"mailbox once to count them. Right-click a character to forget it. " .. (sync and sync.at and
 		("Other accounts joined " .. X.Ago(sync.at) .. " (Sync accounts on your PC, game closed).") or
-		"Characters of your other WoW accounts: run \"Sync accounts\" in the XNAH folder on your PC with the game closed.") .. "|r")
+		"More WoW accounts? XNAH-Sync joins them: a separate PC program, https://github.com/XNWLK/XNAH/releases") .. "|r")
 	local gold = 0
 	for _, c in ipairs(chars) do gold = gold + (c.gold or 0) end
 	p.total:SetText("All characters" .. (wb and " and the account bank" or "") .. ":  " .. X.Money(total, true) ..

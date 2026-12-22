@@ -27,11 +27,27 @@ function X.UnitPrice(buyout, count)
 end
 -- the full scan: whether its buyout is for the whole stack ("stack", the default) or for one ("unit") is not in
 -- Blizzard's documents. XNAH finds out by itself: a search of a stackable item gives a sure price of one
--- (X.CheckUnits below), compared with the last full scan read both ways.
+-- (X.CheckUnits below), compared with the last full scan read both ways; several items must agree.
 function X.FullUnitPrice(buyout, count)
 	if not buyout or buyout <= 0 then return nil end
 	if X.Realm().unitMode == "unit" then return buyout end
 	return buyout / math.max(1, count or 1)
+end
+-- One item proves little (its price can move between the scan and the search, and a wrong switch makes the prices of
+-- stacks 20 times too high or too low): every clear answer is noted, one per item, and XNAH switches only when at least
+-- UNIT_SURE different items say the same and none of the last UNIT_LAST answers (at most 7 days old) says otherwise.
+-- realm.unitVotes = {{k = item key, m = "stack" / "unit", t = when}, ...}, the newest last.
+local UNIT_SURE, UNIT_LAST, UNIT_DAYS = 3, 5, 7
+local function unitVote(r, key, mode)
+	local votes = {}
+	for _, v in ipairs(type(r.unitVotes) == "table" and r.unitVotes or {}) do
+		if v.k ~= key and X.Now() - (v.t or 0) <= UNIT_DAYS * 86400 then votes[#votes + 1] = v end
+	end
+	votes[#votes + 1] = {k = key, m = mode, t = X.Now()}
+	while #votes > UNIT_LAST do table.remove(votes, 1) end
+	r.unitVotes = votes
+	for _, v in ipairs(votes) do if v.m ~= mode then return false end end
+	return #votes >= UNIT_SURE, votes
 end
 function X.CheckUnits(key, sureMin)
 	local c = X.unitCheck
@@ -44,16 +60,25 @@ function X.CheckUnits(key, sureMin)
 	if la < 0.26 and lb > 0.4 then mode = "stack" elseif lb < 0.26 and la > 0.4 then mode = "unit" end
 	if not mode then return end
 	local r = X.Realm()
-	local before = r.unitMode or "stack"
-	r.unitMode = mode
 	r.unitCheck = {t = X.Now(), key = key, sure = sureMin, stack = e.a, unit = e.b, mode = mode}
 	c.keys[key] = nil
-	if mode ~= before then
-		X.Print("|cffffd100price check:|r the full scan gives the price of ONE item, not of the stack (checked with " ..
-			X.ItemName(key) .. "). Fixed from now on - run a new full scan (it replaces the prices of stacks; /xnah forget starts this realm from scratch).")
-	elseif not c.told then
-		c.told = true
-		X.Print("price check passed: full scan prices of stacks are right (checked with " .. X.ItemName(key) .. ")")
+	local sure, votes = unitVote(r, key, mode)
+	if mode == (r.unitMode or "stack") then
+		r.unitMode = mode
+		if not c.told then
+			c.told = true
+			X.Print("price check passed: full scan prices of stacks are right (checked with " .. X.ItemName(key) .. ")")
+		end
+	elseif sure then
+		r.unitMode = mode
+		local names = {}
+		for i = math.max(1, #votes - UNIT_SURE + 1), #votes do names[#names + 1] = (X.ItemName(votes[i].k)) end
+		X.Print("|cffffd100price check:|r the full scan gives the price of " ..
+			(mode == "unit" and "ONE item, not of the whole stack" or "the whole STACK, not of one item") .. " (checked with " ..
+			table.concat(names, ", ") .. "). XNAH reads it that way from now on - run a new full scan, it puts the prices of stacks right.")
+	else
+		X.Debug("price check: " .. X.ItemName(key) .. " says the full scan's price is for " ..
+			(mode == "unit" and "one item" or "the whole stack") .. " - not enough items agree yet, nothing changed")
 	end
 	X.Fire("XNAH_SCAN")
 end
@@ -139,10 +164,15 @@ X.On("AUCTION_HOUSE_CLOSED", function()
 	X.Fire("XNAH_AH", false)
 end)
 
+-- how long to wait for the next full scan (seconds, 0 = now). realm.scanNext = when the next one may be tried: 15 minutes
+-- after the server answered one (saved or not), 5 minutes after it said nothing. realm.lastFull = when the last full
+-- scan was finished AND saved (a refused scan or one closed halfway leaves it alone). Data saved by v0.23.2 and older has
+-- no scanNext: the wait comes from lastFull there.
 function X.FullScanLeft()
-	local last = X.Realm().lastFull
-	if not last then return 0 end
-	return math.max(0, last + X.FULL_COOLDOWN - X.Now())
+	local r = X.Realm()
+	local at = r.scanNext or (r.lastFull and r.lastFull + X.FULL_COOLDOWN)
+	if not at then return 0 end
+	return math.min(X.FULL_COOLDOWN, math.max(0, at - X.Now()))
 end
 function X.FullScanReady()
 	return X.FullScanLeft() == 0 and X.scan.state == "idle"
@@ -153,11 +183,20 @@ local function setState(state, text)
 	X.scan.text = text
 	X.Fire("XNAH_SCAN")
 end
+-- a scan ends without its result: said in chat, with what became of the prices
 function X.ScanStop(why)
-	X.scan.token = {}
-	X.scan.rows = nil
+	local s = X.scan
+	local kind, state = s.kind, s.state
+	s.token = {}
+	s.rows = nil
+	if why == "stopped" then why = "you pressed Stop" end
 	setState("idle", why and ("Stopped: " .. why) or nil)
-	if why then X.Print("scan stopped: " .. why) end
+	if not why then return end
+	if kind ~= "full" or state == "idle" then X.Print("scan stopped: " .. why) return end
+	local left = X.FullScanLeft()
+	X.Print("full scan stopped: " .. why .. ". " .. (state == "saving" and "Only a part of its prices was saved."
+		or "Nothing of it was saved, your prices stay as they were.") ..
+		(left > 0 and (" The next one can be tried in " .. X.Clock(left) .. ".") or ""))
 end
 
 -- [[ full scan ]]
@@ -175,8 +214,8 @@ function X.FullScan(force)
 	C_AuctionHouse.ReplicateItems()
 	-- the answer usually comes within seconds; nothing after 90 s = the server said no (too soon)
 	X.After(90, function()
-		if X.scan.token == token and X.scan.state == "waiting" then
-			X.Realm().lastFull = X.Now() - X.FULL_COOLDOWN + 5 * 60 -- try again in 5 minutes
+		if X.scan.token == token and X.scan.state == "waiting" and not X.scan.odd then
+			X.Realm().scanNext = X.Now() + 5 * 60 -- try again in 5 minutes
 			X.ScanStop("no answer from the server (a full scan was probably made too recently)")
 		end
 	end)
@@ -193,6 +232,7 @@ local function readRow(i, rows, seen, force)
 	-- the link holds the random bonus ("of the Bear") and the name; asked for even when the item is not loaded
 	local link = X.Try(C_AuctionHouse.GetReplicateItemLink, i)
 	if type(link) ~= "string" then link = nil end
+	local bare = link == nil
 	if not name and link then name = link:match("|h%[(.-)%]|h") end
 	-- the link's colour is the item's real quality (the row's own quality can be wrong while the item is not loaded)
 	quality = X.QualityFromLink(link) or (hasAll ~= false and quality) or nil
@@ -203,6 +243,7 @@ local function readRow(i, rows, seen, force)
 	local key, bonus = X.KeyFromLink(link)
 	key = key or tostring(itemID)
 	if bonus then name = X.RecordName(key, name, true) end
+	if bare then X.scan.noLink = (X.scan.noLink or 0) + 1 end -- (taken without its link: a bonus cannot be told)
 	local r = rows[key]
 	if not r then
 		r = {list = {}, name = name, q = quality, owners = {}, bidOnly = 0}
@@ -230,13 +271,65 @@ local function readRow(i, rows, seen, force)
 	return true
 end
 
+-- [[ an answer that cannot be the whole auction house ]] no auctions at all, or under a third of the middle of the last
+-- full scans (the last 5, at most 14 days old, when those had 1,000 or more: a tiny auction house may change as it
+-- likes). Taking it would mark nearly everything sold out. So XNAH waits 10 s for the rest, and then saves nothing and
+-- says so. When three such answers in a row agree with each other, the auction house really is that small now:
+-- the third is taken (realm.scanOdd = {n = auctions of the last such answer, c = how many in a row}).
+local ODD_PART, ODD_FROM, ODD_WAIT, ODD_TIMES = 1 / 3, 1000, 10, 3
+-- -> nil (fine), or "none" / "few", and the usual number
+local function oddAnswer(n)
+	if n <= 0 then return "none" end
+	local r = X.Realm()
+	local had = {}
+	for i = #(r.scans or {}), 1, -1 do
+		local sc = r.scans[i]
+		if sc.kind == "full" and (sc.auctions or 0) > 0 then
+			if X.Now() - (sc.t or 0) > 14 * 86400 then break end
+			had[#had + 1] = sc.auctions
+			if #had == 5 then break end
+		end
+	end
+	local usual = X.Median(had)
+	if not usual or usual < ODD_FROM or n >= usual * ODD_PART then return nil end
+	if n >= had[1] * ODD_PART then return nil end -- (about what the newest scan had: a smaller auction house believed already)
+	return "few", usual
+end
+local readAnswer
+local function oddStop(n, why, usual)
+	local r = X.Realm()
+	if why == "none" then
+		X.ScanStop("the server's answer had no auctions in it")
+		return
+	end
+	local o = type(r.scanOdd) == "table" and r.scanOdd or nil
+	local count = (o and o.n and n >= o.n / 2 and n <= o.n * 2) and (o.c or 0) + 1 or 1
+	if count >= ODD_TIMES then readAnswer(n) return end
+	r.scanOdd = {n = n, c = count}
+	X.ScanStop("the server sent only " .. X.Num(n) .. " auctions (usually about " .. X.Num(usual) ..
+		"), that is not the whole auction house")
+end
 X.On("REPLICATE_ITEM_LIST_UPDATE", function()
 	local s = X.scan
 	if s.state ~= "waiting" then return end
-	local token = s.token
 	local n = C_AuctionHouse.GetNumReplicateItems() or 0
-	s.total, s.done, s.rows, s.seen, s.missing, s.asked = n, 0, {}, {}, {}, {}
-	X.Realm().lastFull = X.Now()
+	X.Realm().scanNext = X.Now() + X.FULL_COOLDOWN -- the server gave one: the next in 15 minutes, saved or not
+	if not oddAnswer(n) then readAnswer(n) return end
+	if s.odd then return end -- (waiting for the rest already)
+	s.odd = true
+	local token = s.token
+	X.After(ODD_WAIT, function()
+		if X.scan.token ~= token or X.scan.state ~= "waiting" then return end
+		local now = C_AuctionHouse.GetNumReplicateItems() or 0
+		local why, usual = oddAnswer(now)
+		if why then oddStop(now, why, usual) else readAnswer(now) end
+	end)
+end)
+-- the auctions of the answer, read in slices
+readAnswer = function(n)
+	local s = X.scan
+	local token = s.token
+	s.total, s.done, s.rows, s.seen, s.missing, s.asked, s.noLink = n, 0, {}, {}, {}, {}, 0
 	setState("reading", "Reading " .. X.Num(n) .. " auctions ...")
 	local i = 0
 	-- the list is read from 0 to n: retail counts from 0, and an empty row at either end is skipped (Forever unverified)
@@ -266,7 +359,7 @@ X.On("REPLICATE_ITEM_LIST_UPDATE", function()
 		if X.scan.token ~= token then return end
 		X.ScanLoadMissing(token, 1)
 	end)
-end)
+end
 
 -- auctions of items the game had not loaded yet: asked for, read again after a moment (up to 4 tries)
 function X.ScanLoadMissing(token, try)
@@ -319,8 +412,11 @@ function X.ScanSave(token)
 	setState("saving", "Saving prices of " .. X.Num(#s.seen) .. " items ...")
 	local k, seenSet = 0, {}
 	local gone, g = nil, 0
-	-- the whole auction house: copper of every buyout listed, items listed, different sellers (names, when given)
-	local gold, units, everyone, nSellers = 0, 0, {}, 0
+	-- the whole auction house: what it is worth (each item's market value x how many of it have a buyout - never the
+	-- buyouts themselves: a few listings at absurd prices made that hundreds of millions of gold), items listed, different
+	-- sellers (names, when given)
+	local value, units, everyone, nSellers = 0.0, 0, {}, 0
+	local saved = false -- every item saved and every missing one marked
 	local function saveSome(count)
 			local stop = math.min(#s.seen, k + count)
 			while k < stop do
@@ -330,7 +426,7 @@ function X.ScanSave(token)
 				seenSet[key] = true
 				local min, mkt, qty, auc = X.MarketValue(r.list)
 				local it = X.Record(key, t, min, mkt, (qty or 0) + r.bidOnly, auc or 0, r.name, r.q)
-				for _, l in ipairs(r.list) do gold = gold + l[1] * (l[2] or 1) end
+				if mkt and qty then value = value + mkt * 1.0 * qty end
 				units = units + (qty or 0) + r.bidOnly
 				-- sellers (r.owners = units per seller name; on Forever the full scan gives no names, so this stays empty)
 				local sellers, top, topName = 0, 0, nil
@@ -362,9 +458,11 @@ function X.ScanSave(token)
 			end
 			return false
 		end
-		return X.InFrame(goneSome, SAVE_SLICE, GONE_CLOCK[1], GONE_CLOCK[2], GONE_CLOCK[3])
+		saved = X.InFrame(goneSome, SAVE_SLICE, GONE_CLOCK[1], GONE_CLOCK[2], GONE_CLOCK[3])
+		return saved
 	end, function()
 		if X.scan.token ~= token then return end
+		if not saved then X.ScanStop("something went wrong while saving it") return end
 		-- for the price check: both readings of every item sold in stacks
 		local check = {t = t, keys = {}}
 		for key, row in pairs(s.rows) do
@@ -378,8 +476,12 @@ function X.ScanSave(token)
 		X.FillNames()
 		local r = X.Realm()
 		table.insert(r.scans, {t = t, kind = "full", items = #s.seen, auctions = s.total, secs = X.Round(GetTime() - (s.startedAt or GetTime())),
-			skipped = s.skipped, gold = X.Round(gold), units = units, sellers = nSellers > 0 and nSellers or nil})
+			skipped = s.skipped, noLink = s.noLink or 0, value = X.Round(value), units = units,
+			sellers = nSellers > 0 and nSellers or nil})
 		while #r.scans > X.MAX_SCANS do table.remove(r.scans, 1) end
+		r.lastFull = X.Now()
+		r.scanOdd = nil
+		X.Debug("full scan: " .. X.Num(s.noLink or 0) .. " of " .. X.Num(s.total) .. " auctions came without an item link (their random bonus is not known)")
 		local msg = "full scan done: " .. X.Num(s.total) .. " auctions, " .. X.Num(#s.seen) .. " items"
 		X.scan = {state = "idle", text = "Last full scan: " .. X.Num(s.total) .. " auctions, " .. X.Num(#s.seen) .. " items"}
 		X.Print(msg)
@@ -405,39 +507,76 @@ function X.Observe(key, t, min, qty, name, quality)
 end
 
 
--- one row of the game's list. Not again when the item was recorded this minute at the same lowest price and quantity:
+-- [[ one answer of the game's list, put together ]] gear with a random bonus has one row per bonus (and per item level),
+-- and all bonuses but Wrath / Protection share the item's plain record. So the rows of one search are added up per
+-- record first: the lowest price of them all, the units of all; each row counts once, also when the game hands it over
+-- again or sends the list in parts (more rows as you scroll: the record then grows with them).
+-- answer = {rows = {[the row's item key as text] = units}, recs = {[record key] = {min, qty, itemKey, bonus}}}
+local answer
+-- one row into the answer -> its record key when that changed something (or is new)
+local function browseAdd(a, r)
+	local key = keyOf(r.itemKey)
+	local min = X.Plain(r.minPrice)
+	if not (key and type(min) == "number" and min > 0) then return nil end
+	local qty = tonumber(X.Plain(r.totalQuantity)) or 0
+	local k = r.itemKey
+	local id = tostring(X.Plain(k.itemID)) .. ":" .. tostring(X.Plain(k.itemSuffix) or 0) .. ":" .. tostring(X.Plain(k.itemLevel) or 0)
+		.. ":" .. tostring(X.Plain(k.battlePetSpeciesID) or 0)
+	local rec = a.recs[key]
+	if not rec then
+		rec = {min = min, qty = 0, itemKey = k, bonus = hasBonus(k)}
+		a.recs[key] = rec
+	end
+	if min < rec.min then rec.min = min end
+	rec.qty = rec.qty + qty - (a.rows[id] or 0)
+	a.rows[id] = qty
+	return key
+end
+-- one record of the answer saved. Not again when the item was recorded this minute at the same lowest price and quantity:
 -- the game hands the list over again (more rows added as you scroll, a refresh), and each extra record of the same
 -- listing counted once more in the day's averages (the day point's n).
-local function browseRow(r, t, few)
-	local key = keyOf(r.itemKey)
-	if not (key and r.minPrice and r.minPrice > 0) then return end
+local function browseSave(a, key, t, few)
+	local rec = a.recs[key]
 	local it = X.Items()[key]
 	local cur = it and it.cur
-	if cur and cur.t and math.floor(cur.t / 60) == math.floor(t / 60) and cur.min == r.minPrice
-		and cur.qty == r.totalQuantity and it.n and it.n ~= "" then return end
-	local info = X.Try(C_AuctionHouse.GetItemKeyInfo, r.itemKey)
+	if cur and cur.t and math.floor(cur.t / 60) == math.floor(t / 60) and cur.min == rec.min
+		and cur.qty == rec.qty and it.n and it.n ~= "" then return end
+	local info = X.Try(C_AuctionHouse.GetItemKeyInfo, rec.itemKey)
 	local name = info and X.Plain(info.itemName)
 	if name == "" then name = nil end
 	-- (a bonus filed under the plain item: that record gets the base name, not this bonus's)
-	name = X.RecordName(key, name, hasBonus(r.itemKey))
-	X.Observe(key, t, r.minPrice, r.totalQuantity, name, info and info.quality)
+	name = X.RecordName(key, name, rec.bonus)
+	X.Observe(key, t, rec.min, rec.qty, name, info and info.quality)
 	few[key] = true -- (only these items have new prices: X.PricesFew, Market.lua)
-	keyName(key, info, r.itemKey) -- (a Wrath / Protection record: its name later when there is none yet; the ending learned)
+	keyName(key, info, rec.itemKey) -- (a Wrath / Protection record: its name later when there is none yet; the ending learned)
 end
 local BROWSE_SLICE, BROWSE_CLOCK = 100, {20, 40, 2000} -- rows a frame (see READ_SLICE)
 -- added = the rows AUCTION_HOUSE_BROWSE_RESULTS_ADDED brings (only those; GetBrowseResults gives every row so far)
 local function onBrowse(added)
-	if X.scan.state ~= "idle" and X.scan.state ~= "items" then return end
+	if X.scan.state ~= "idle" and X.scan.state ~= "items" then answer = nil return end
+	if not answer then added = nil end -- (its first part was not seen: the whole list)
 	local results = type(added) == "table" and added or X.Try(C_AuctionHouse.GetBrowseResults)
 	if type(results) ~= "table" then return end
+	-- (the whole list again: a new answer; added rows belong to the one before)
+	if type(added) ~= "table" then answer = {rows = {}, recs = {}} end
+	local a = answer
 	local t, i, few = X.Now(), 0, {}
+	local keys, has, j = {}, {}, 0
+	-- first every row is added up, then each record touched is saved once
 	local function some(count)
 		local stop = math.min(#results, i + count)
 		while i < stop do
 			i = i + 1
-			if type(results[i]) == "table" then browseRow(results[i], t, few) end
+			local key = type(results[i]) == "table" and browseAdd(a, results[i])
+			if key and not has[key] then has[key] = true keys[#keys + 1] = key end
 		end
-		return i >= #results
+		if i < #results then return false end
+		stop = math.min(#keys, j + count)
+		while j < stop do
+			j = j + 1
+			browseSave(a, keys[j], t, few)
+		end
+		return j >= #keys
 	end
 	local function finish() X.PricesFew("browse", 0.5, few) end
 	-- a long list: the rest a little per frame
@@ -446,6 +585,7 @@ local function onBrowse(added)
 end
 X.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", function() onBrowse(nil) end)
 X.On("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", function(added) onBrowse(added) end)
+X.On("AUCTION_HOUSE_CLOSED", function() answer = nil end)
 
 -- the full list of one item: both kinds of list give the price of ONE directly (stackable "commodity" items as
 -- unitPrice, other items one row per auction with buyoutAmount = the price of one of that auction)
@@ -508,6 +648,20 @@ X.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
 	end
 	local info = X.Try(C_AuctionHouse.GetItemKeyInfo, itemKey)
 	local main = keyOf(itemKey)
+	-- a search of ONE bonus that shares the plain record (of the Bear ...) shows only a part of what that record holds:
+	-- a record less than an hour old with more units keeps them, only a lower price goes in
+	local part = main and not main:find(":", 1, true) and hasBonus(itemKey)
+	local had = part and X.Items()[main] and X.Items()[main].cur
+	if part and byKey[main] and had and had.min and X.Now() - (had.t or 0) < 3600 then
+		local min, _, units = X.MarketValue(byKey[main])
+		if units and (had.qty or 0) > units then
+			if min < had.min then
+				X.Observe(main, X.Now(), min, had.qty)
+				X.PricesFew("search", 0.3, {[main] = true})
+			end
+			byKey[main] = nil
+		end
+	end
 	for key, list in pairs(byKey) do
 		local name = names[key]
 		if key == main then
@@ -519,7 +673,7 @@ X.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
 		local it = recordList(key, list, name, info and info.quality)
 		if it and key == main then keyName(key, info, itemKey) end
 	end
-	if n == 0 and main then X.RecordGone(main, X.Now()) end
+	if n == 0 and main and not part then X.RecordGone(main, X.Now()) end
 	if main then byKey[main] = byKey[main] or {} end
 	answered(byKey)
 end)

@@ -5,6 +5,8 @@ local function stacks()
 	W.list(2589, 50, 20, 3, "Ann")      -- 3 stacks of 20 Linen Cloth at 50c each
 	W.list(2589, 60, 5, 2, "Bob")
 	W.list(15210, 50000, 1, 1, "Cid", 14340)
+	W.list(2592, 80, 10, 3, "Ann")      -- Wool Cloth, Copper Ore: the check needs 3 different items to change anything
+	W.list(2770, 12, 20, 4, "Fay")
 end
 
 T.scene("price check: full scan gives the price of ONE - found and fixed", function()
@@ -15,7 +17,7 @@ T.scene("price check: full scan gives the price of ONE - found and fixed", funct
 	T.ok("first full scan finished", T.fullScan(X))
 	T.check("before the check: Linen reads 20 times too low", X.Items()["2589"].cur.min, 2.5)
 	T.check("mode not known yet", X.Realm().unitMode, nil)
-	T.ok("search Linen", X.ScanItems({"2589"}, "check"))
+	T.ok("search Linen, Wool, Copper", X.ScanItems({"2589", "2592", "2770"}, "check"))
 	T.ok("search done", W.waitFor(function() return X.scan.state == "idle" end, 30))
 	T.check("mode found: price of one", X.Realm().unitMode, "unit")
 	T.ok("Xn is told", #W.said("price check:") > 0, W.chat[#W.chat])

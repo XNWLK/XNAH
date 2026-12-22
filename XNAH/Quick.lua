@@ -118,7 +118,9 @@ function UI.QuickSearchBox(parent)
 					if h.key then UI.ShowItem(h.key) end
 				end}
 			end
-			if #entries == 0 then entries[1] = {text = "Nothing found", disabled = true} end
+			if #entries == 0 then
+				entries[1] = {text = "Nothing found" .. (UI.NoFullScan() and " - " .. UI.SCAN_FIRST or ""), disabled = true}
+			end
 			K.Menu(self, entries)
 		end)
 	end)

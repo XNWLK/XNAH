@@ -157,17 +157,25 @@ local function firstStamp(s)
 	return X.n36(a)
 end
 
--- the priced day points of an item: {{day, price, qty}, ...} oldest first, prices far off the typical one skipped
+-- the priced day points of an item: {{day, price}, ...} oldest first, prices far off the typical one skipped (not those of
+-- a price that really moved: X.RealPrices, Data.lua)
 local function pricedDays(pts, from)
-	local out, vals = {}, {}
+	local out, vals, qtys = {}, {}, {}
 	for _, p in ipairs(pts) do
 		local v = p[3] or p[2]
-		if v and v > 0 and p[1] >= from then out[#out + 1] = {p[1], v} vals[#vals + 1] = v end
+		if v and v > 0 and p[1] >= from then out[#out + 1] = {p[1], v} vals[#vals + 1] = v qtys[#vals] = p[4] or 0 end
 	end
 	if #vals >= 3 then
 		local m = X.Median(vals)
-		local kept = {}
-		for _, p in ipairs(out) do if not X.CrazyPrice(p[2], m) then kept[#kept + 1] = p end end
+		local kept, real = {}, nil
+		for i, p in ipairs(out) do
+			local far = X.CrazyPrice(p[2], m)
+			if far then
+				real = real or X.RealPrices(vals, qtys, m)
+				far = not real[i] or X.CrazyPrice(p[2], real[i])
+			end
+			if not far then kept[#kept + 1] = p end
+		end
 		out = kept
 	end
 	return out
@@ -1043,7 +1051,10 @@ function X.TrendsChangesBuilder(from, now)
 			return
 		end
 		if qty0 < 0.5 then return end -- none listed at the start: no price to compare with
-		if price0 and price0 > 0 and price and price > 0 and qty > 0 and not X.CrazyPrice(price, price0) then
+		-- (over 4 times off the price then: only when it is a real new price, not one silly listing)
+		local st = price0 and price and qty > 0 and X.CrazyPrice(price, price0) and X.Stats(it)
+		local silly = st and not (st.since and not X.CrazyPrice(price, st.typical))
+		if price0 and price0 > 0 and price and price > 0 and qty > 0 and not silly then
 			local ch = price / price0 - 1
 			local row = {key = key, price0 = price0, price = price, change = ch * 100}
 			if ch >= CHANGE_MIN then C.risers[#C.risers + 1] = row elseif ch <= -CHANGE_MIN then C.fallers[#C.fallers + 1] = row end
@@ -1103,10 +1114,12 @@ end
 function X.TrendsChangesForget() for k in pairs(changeStates) do changeStates[k] = nil end end
 
 -- [[ the size of the auction house ]] scans = X.Scans("full"), oldest first.
--- -> {gold = {{t, v}}, auctions, items, units (each only the scans that have it), last = scan, ago = the scan nearest to
---   7 days before it (1 to 13 days before), change = {gold = %, ...}, pattern = {days = {[0..6] = {n, pct}}, hours =
+-- -> {value = {{t, v}}, auctions, items, units (each only the scans that have it), last = scan, ago = the scan nearest to
+--   7 days before it (1 to 13 days before), change = {value = %, ...}, pattern = {days = {[0..6] = {n, pct}}, hours =
 --   {[0..23] = {n, pct}}, scans, dayCount (different days), daysOK, hoursOK}}
-X.TRENDS_SIZE = {"gold", "auctions", "items", "units"}
+-- (value = what everything listed is worth, market value x units, since after v0.23.2; the older scans' "gold" - every buyout
+-- added up, hundreds of millions of gold because of a few absurd listings - is not used any more)
+X.TRENDS_SIZE = {"value", "auctions", "items", "units"}
 local PAT_MIN_SCANS, PAT_MIN_DAYS, PAT_MIN_WEEKDAYS, PAT_MIN_HOURS = 10, 3, 4, 6
 function X.TrendsSize(scans)
 	scans = scans or X.Scans("full")

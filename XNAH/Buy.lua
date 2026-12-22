@@ -7,6 +7,7 @@
 --     does ONE thing per click: stackable items (commodities) "start" (the server answers with the exact price) and a
 --     second click confirms; other items are bought ONE item per click (also from an auction of 7: the game sells one
 --     of them for the price of one, verified in the game 2026-11-23). One purchase at a time (X.buy).
+--   "Buy cheapest now" when the price jumps (X.BuyJump, setting buyJump): one extra press, see [[ the price jumped ]].
 --   X.PriceNow(key): the cheapest price of one now (not yours); X.BuyLimit(key): the most to pay when you did not say.
 local ADDON, X = ...
 
@@ -16,6 +17,9 @@ local ADDON, X = ...
 X.live = {}
 X.SEARCH_GAP = 1.0 -- seconds between two searches of ours
 X.QUOTE_WAIT = 5   -- seconds to wait for the exact price of a commodity purchase
+X.Default("buyJump", true) -- "Buy cheapest now" asks for one extra press when the price jumps (tick box in Settings)
+X.JUMP_FACTOR = 1.5        -- a jump: more than this many times the last one bought, or the usual price
+X.JUMP_WAIT = 1            -- seconds the warning is on screen before a press can answer it
 
 local queue, pending, pumping = {}, nil, false
 local lastOurs, lastForeign = -100, -100
@@ -250,6 +254,7 @@ end
 local function research()
 	local b = X.buy
 	local token = b.token
+	b.jump = nil -- (a new offer: a jumped price you said yes to counts for that offer only)
 	if not b.all and b.need <= 0 then setState("done", "Bought everything that was needed.") return end
 	setState("searching", "Searching " .. X.ItemName(b.key) .. " ...")
 	X.LiveSearch(b.key, function(live)
@@ -303,15 +308,71 @@ function X.BuyClear()
 	X.Fire("XNAH_BUY")
 end
 
--- the "Buy cheapest now" button: its label always shows the exact amount the next press pays
+-- [[ the price jumped ]] ("Buy cheapest now" only, setting buyJump) The next offer comes up in the same spot, so a row of
+-- quick presses could buy at any price. When what the next press would PAY is, for one, more than JUMP_FACTOR times
+-- the last one bought in this row of presses or the usual price - or, for goods with one price each, the server's
+-- exact price is over 10% more than the search showed - one extra press is needed. It buys nothing. It counts only when
+-- it was made JUMP_WAIT seconds after the warning came on screen; a press before that starts the wait again, so quick
+-- pressing never gets through. The press that buys comes after it (not the second half of a double-click).
+-- X.BuyJump() -> nil, or {total, qty (the offer it is about), why = "last" / "usual" / "search", than (the price of one it
+-- is measured against), at (when it came on screen), ok (when the extra press was made)}
+local function jumpWhy(b, total, qty)
+	local function over(one) return type(one) == "number" and one > 0 and total > X.JUMP_FACTOR * one * qty end
+	if over(b.lastOne) then return "last", b.lastOne end
+	-- (over the usual price: not again at a price of one you just paid, or less - an item that stays dear asks once)
+	local paid = type(b.lastOne) == "number" and total <= b.lastOne * qty
+	local usual = X.Usual(b.key)
+	if not paid and over(usual) then return "usual", usual end
+	if b.state == "confirm" and b.askedTotal and total * 10 > b.askedTotal * 11 then return "search", b.askedTotal / qty end
+end
+function X.BuyJump()
+	local b = X.buy
+	if not b.cheapest or X.S().buyJump == false then return nil end
+	-- only an offer whose next press pays (the first press of goods with one price each only asks the exact price)
+	local offer = b.state == "confirm" and b.quote or (b.state == "ready" and b.plan and not b.plan.commodity and b.plan) or nil
+	local total, qty = offer and offer.total, offer and offer.qty
+	if type(total) ~= "number" or type(qty) ~= "number" or qty <= 0 then return nil end
+	local j = b.jump
+	if j and j.total == total and j.qty == qty then return j end
+	local why, than = jumpWhy(b, total, qty)
+	b.jump = why and {total = total, qty = qty, why = why, than = than} or nil
+	return b.jump
+end
+-- the wait starts (again); the button and its line are drawn again when it is over
+local function jumpWait(j)
+	j.at = GetTime()
+	X.After(X.JUMP_WAIT + 0.05, function() if X.buy.jump == j and not j.ok then X.Fire("XNAH_BUY") end end)
+end
+-- the window calls this when it has drawn the warning where you can see it
+function X.BuyJumpShown()
+	local j = X.BuyJump()
+	if j and not j.at then jumpWait(j) end
+end
+function X.BuyJumpWaiting(j) return not j.ok and (not j.at or GetTime() < j.at + X.JUMP_WAIT) end
+-- may this press buy? pressedAt = when the mouse button went down
+local function jumpPassed(pressedAt)
+	local j = X.BuyJump()
+	if not j then return true end
+	local at = pressedAt or GetTime()
+	if j.ok then return at >= j.ok + X.DOUBLE_CLICK end
+	if j.at and at >= j.at + X.JUMP_WAIT then j.ok = GetTime() else jumpWait(j) end
+	X.Fire("XNAH_BUY")
+	return false
+end
+
+-- the "Buy cheapest now" button: its label always shows the exact amount the next press pays (third value: true = the
+-- price jumped, the button is red)
 local function cheapestLabel(b)
 	local s = b.state
 	if not X.ahOpen then return "Open the auction house to buy", false end
-	if s == "ready" and b.plan then
+	local j = X.BuyJump()
+	if j and not j.ok then
+		return "Price jumped: " .. (s == "confirm" and (X.Num(j.qty) .. " for ") or "") .. X.MoneyPlain(j.total), true, true
+	elseif s == "ready" and b.plan then
 		local p = b.plan
-		return "Buy " .. X.Num(p.qty) .. " for " .. X.MoneyPlain(p.total), true
+		return "Buy " .. X.Num(p.qty) .. " for " .. X.MoneyPlain(p.total), true, j ~= nil
 	elseif s == "confirm" and b.quote then
-		return "Confirm: " .. X.Num(b.quote.qty) .. " for " .. X.MoneyPlain(b.quote.total), true
+		return "Confirm: " .. X.Num(b.quote.qty) .. " for " .. X.MoneyPlain(b.quote.total), true, j ~= nil
 	elseif s == "searching" then return "Searching ...", false
 	elseif s == "quoting" then return "Asking the exact price ...", false
 	elseif s == "buying" then return "Buying ...", false
@@ -319,7 +380,7 @@ local function cheapestLabel(b)
 	return "Search the auction house", true
 end
 
--- the label and state of the Buy button: text, enabled
+-- the label and state of the Buy button: text, enabled, red (the price jumped)
 function X.BuyButton()
 	local b = X.buy
 	local s = b.state
@@ -339,22 +400,26 @@ function X.BuyButton()
 	return "Buy", false
 end
 
--- ONE purchase step. Call it only straight from the OnClick of our own button.
-function X.BuyClick()
+-- ONE purchase step. Call it only straight from the OnClick of our own button. pressedAt (GetTime()) = when the mouse
+-- button went down, when known. False = this press bought and asked nothing.
+function X.BuyClick(pressedAt)
 	local b = X.buy
 	if not X.ahOpen or not b.key then return false end
+	if not jumpPassed(pressedAt) then return false end
+	-- (the timers below belong to this press: after a later one they do nothing)
+	local step = (b.step or 0) + 1
 	if b.state == "ready" and b.plan then
 		local plan = b.plan
 		if plan.commodity then
-			b.quote = nil
-			b.asked = plan.qty
+			b.quote, b.step = nil, step
+			b.asked, b.askedTotal = plan.qty, plan.total
 			-- the average price of one as a third value, as Blizzard's own buy window does (not in the documents)
 			C_AuctionHouse.StartCommoditiesPurchase(b.itemID, plan.qty, math.ceil(plan.total / math.max(1, plan.qty)))
 			setState("quoting", "Asking the server for the exact price of " .. X.Num(plan.qty) .. " ...")
 			-- no price back within 5 seconds: stopped, said so, and searched again (the next press starts over)
 			local token = b.token
 			X.After(X.QUOTE_WAIT, function()
-				if X.buy.token ~= token or X.buy.state ~= "quoting" then return end
+				if X.buy.token ~= token or b.step ~= step or X.buy.state ~= "quoting" then return end
 				X.Try(C_AuctionHouse.CancelCommoditiesPurchase)
 				X.Print("no price came back from the auction house in " .. X.QUOTE_WAIT .. " seconds - stopped, press again")
 				research()
@@ -362,6 +427,7 @@ function X.BuyClick()
 		else
 			-- the amount sent is the auction's buyoutAmount as the search gave it (the price of one), exactly as the
 			-- game's own Buyout button does; it buys ONE item for that (gold before, to see what was really taken)
+			b.step = step
 			b.buyingID, b.buyingListed = plan.auctionID, plan.listed or 1
 			b.buyingOne, b.moneyBefore = plan.buyout, GetMoney and GetMoney() or nil
 			C_AuctionHouse.PlaceBid(plan.auctionID, plan.buyout)
@@ -369,6 +435,7 @@ function X.BuyClick()
 		end
 	elseif b.state == "confirm" and b.quote then
 		if b.max and b.quote.unit > b.max then setState("toohigh", "The price is over your max.") return false end
+		b.step = step
 		b.buyingQty, b.buyingPrice = b.quote.qty, b.quote.total
 		C_AuctionHouse.ConfirmCommoditiesPurchase(b.itemID, b.quote.qty)
 		setState("buying", "Buying " .. X.Num(b.quote.qty) .. " for " .. X.MoneyPlain(b.quote.total) .. " ...")
@@ -378,7 +445,7 @@ function X.BuyClick()
 	-- no answer within 15 s: look again
 	local token, state = b.token, b.state
 	X.After(15, function()
-		if X.buy.token == token and X.buy.state == state then research() end
+		if X.buy.token == token and b.step == step and X.buy.state == state then research() end
 	end)
 	return true
 end
@@ -397,6 +464,7 @@ local function bought(qty, total)
 	if not b.cheapest then b.need = math.max(0, b.need - qty) end
 	b.bought = b.bought + qty
 	b.spent = b.spent + (total or 0)
+	if (total or 0) > 0 and qty > 0 then b.lastOne = total / qty end -- (what the next price is measured against)
 	X.Print("bought " .. X.Num(qty) .. " " .. X.ItemText(b.key) .. " for " .. X.Money(total or 0))
 	X.Fire("XNAH_BOUGHT", b.key, qty, total, b.source, b.tag)
 	research()

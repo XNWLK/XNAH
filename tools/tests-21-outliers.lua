@@ -1,5 +1,5 @@
 -- XNAH test scenes, part 21: crazy prices left out (Solid Stone: one scan at 1g among 1s 75c ones made its usual price
--- 11s 61c), items never suggested as buys (right-click), grey junk never a buy idea, names in their rarity colour.
+-- 11s 61c), items never suggested as buys (saved by older versions), grey junk never a buy idea, names in their rarity colour.
 
 T.scene("outliers: one crazy scan does not change the usual price", function()
 	local X = W.start()
@@ -41,7 +41,7 @@ T.scene("outliers: a real change of price is taken after three scans", function(
 	T.check("the price now follows", X.Items()[key].cur.mkt, 420)
 end)
 
-T.scene("never suggest: right-click, grey junk, rarity colours", function()
+T.scene("never suggest: old saved marks, grey junk, rarity colours", function()
 	local X = W.start()
 	local now = X.Now()
 	-- a cheap listing of a normally dear item (a deal), a grey item listed far under its silly usual price
@@ -53,14 +53,15 @@ T.scene("never suggest: right-click, grey junk, rarity colours", function()
 	X.Record("4865", now, 10000, 10000, 1, 1, "Ruined Pelt", 0)
 	T.ok("Linen Cloth may be suggested", X.BuyIdea("2589"))
 	T.ok("the grey item is never a buy idea", not X.BuyIdea("4865"))
-	-- right-click: Never suggest buying this
+	-- the right-click entry "Never suggest buying this" was taken out (after v0.23.2); marks saved before stay harmless
 	X.UI.Open("market")
 	W.advance(0.5)
 	local anchor = X.UI.Frame()
 	X.UI.ItemMenu(anchor, "2589")
 	local entry
 	for _, m in ipairs(W.menu and W.menu() or {}) do if (m.text or ""):find("Never suggest", 1, true) then entry = m end end
-	if entry then entry.func() else X.SetIgnored("2589", true) end
+	T.ok("no right-click entry any more", entry == nil)
+	X.SetIgnored("2589", true)
 	T.ok("ignored", X.Ignored("2589"))
 	T.ok("ignored: no longer a buy idea", not X.BuyIdea("2589"))
 	T.check("listed as never suggested", X.IgnoredList()[1], "2589")

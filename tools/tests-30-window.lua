@@ -40,9 +40,7 @@ T.scene("window: docks beside the auction house, made smaller to fit, closes wit
 		p[4] == 2 and p[5] == 0, p and T.show(p))
 	T.near("room enough: the size you picked", f:GetScale(), 1, 0.001)
 	T.check("the content is 1080 x 600", X.UI.W .. " x " .. X.UI.H, "1080 x 600")
-	-- docked: dragging does not move it (nor save a spot)
-	W.step(f.scripts.OnDragStart, f)
-	W.step(f.scripts.OnDragStop, f)
+	-- (dragging it away undocks it: tests-67)
 	T.check("no spot saved while docked", X.S().window, nil)
 	-- the auction house closes: the window it opened goes too
 	W.closeAH()
@@ -54,11 +52,12 @@ T.scene("window: docks beside the auction house, made smaller to fit, closes wit
 	W.advance(0.3)
 	T.near("scaled to fit", f:GetScale(), (1600 - 800 - 4) / X.UI.FW, 0.01)
 	W.closeAH()
-	-- far too small: never under 0.6
+	-- far too small, even at 0.6: not docked, small at the right edge of the screen (tests-67)
 	W.env.UIParent.w = 1200
 	W.openAH()
 	W.advance(0.3)
 	T.near("not smaller than 0.6", f:GetScale(), 0.6, 0.001)
+	T.ok("no room: not docked", not X.UI.Docked() and f.points[1][1] == "RIGHT")
 	W.closeAH()
 	-- a big screen and a bigger size picked: the size picked
 	W.env.UIParent.w = 3000
@@ -338,6 +337,12 @@ T.scene("buy cheapest: a stack that is not a commodity - one press buys ONE for 
 	T.check("all at 34s 13c", money - W.money, EACH * 7)
 	T.check("bought so far", X.buy.bought, 7)
 	T.check("spent so far", X.buy.spent, EACH * 7)
+	-- 1g after 34s 13c: the price jumped, one extra press (its own scenes: tests-68)
+	T.check("label: the next one costs far more", label(panel.buy), "Price jumped: 1g")
+	W.advance(1.2)
+	panel.buy:Click()
+	T.check("the extra press buys nothing", #W.bids, 7)
+	W.advance(0.6)
 	T.check("label: the next one", label(panel.buy), "Buy 1 for 1g")
 	panel.buy:Click()
 	W.waitFor(function() return #W.won > 7 end, 5)

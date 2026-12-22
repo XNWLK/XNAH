@@ -245,6 +245,7 @@ local function oldData(X)
 	db.chars[X.CharKey()] = {realm = rk, bags = {["96101:14302"] = 2, ["96101"] = 1}, bank = {}, mail = {}, auctions = {},
 		bound = {["96101:14302"] = true}}
 	-- another realm
+	db.settings.oneRealm = false -- (two realms by name, no numbers: with one realm they would be one, tests-65)
 	db.realms["Elsewhere"] = {items = {["96101:14330"] = {id = 96101, n = "Tearfall Bracers of the Bandit"},
 		["96101"] = {id = 96101, n = "Tearfall Bracers of the Bandit"}, ["96101:14340"] = {id = 96101, n = "Tearfall Bracers of Shadow Wrath"}}, scans = {}}
 	-- as saved by v0.14.0: no split done yet

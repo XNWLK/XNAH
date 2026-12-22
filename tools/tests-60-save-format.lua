@@ -161,6 +161,7 @@ T.scene("60 save format: a pack that fails leaves its realm as records, the othe
 	W.advance(5)
 	richData(X)
 	local rk = X.realmKey
+	X.S().oneRealm = false -- (two realms by name: with one realm they would be one, tests-65)
 	X.db.realms["Moonglade"] = {items = {["4306"] = {id = 4306, n = "Silk Cloth", cur = {t = X.Now(), min = 300, mkt = 300,
 		qty = 5}}}, scans = {}}
 	-- a record whose current price cannot even be read: packing this realm errors
@@ -377,8 +378,13 @@ T.scene("60 save format: the sync tool joins an old (records) and a new (lists) 
 	for key, it in pairs(mine.realms[rk].items) do if key ~= "2450" then cut[key] = it end end
 	local got = {}
 	for key, it in pairs(f1.realms[rk].items) do if key ~= "2450" then got[key] = it end end
+	-- (but for Linen's price history: account 2's scan of an hour ago is joined into it, tests-64)
+	local L1, L2 = cut["2589"], got["2589"]
+	T.ok("account 1's Linen: account 2's scan joined into its history", #X.UnpackPoints(L2.h) == #X.UnpackPoints(L1.h) + 1 and
+		L2.h:find(X.b36(math.floor((X.Now() - 3600) / 60)) .. "," .. X.b36(800) .. ",", 1, true) ~= nil, L2.h)
+	L1.h, L2.h = nil, nil
 	d = diff(cut, got, "items")
-	T.ok("account 1's records unchanged by the tool", #d == 0, first(d))
+	T.ok("account 1's records else unchanged by the tool", #d == 0, first(d))
 	-- and the game logs in with each
 	W.reset()
 	X = W.login(out1)

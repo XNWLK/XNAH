@@ -239,7 +239,8 @@ T.scene("35 patterns: the Patterns page and the Overview's small grid", function
 	T.ok("overview: the box title", has(box, "Best time to sell"), box)
 	T.ok("overview: the grid's title", has(box, "Price by weekday and time of day (server time)"), box)
 	T.ok("overview: day and hour lines", has(box, "Best day to sell:") and has(box, "Best hour:"), box)
-	T.ok("overview: cheapest and dearest line", has(box, "Cheapest:") and has(box, "Dearest:"), box)
+	T.ok("overview: one time seen is not both the cheapest and the dearest", has(box, "Cheapest and dearest time: scan at other times too.") and
+		not has(box, "Dearest:"), box)
 	T.ok("overview: the grid is shown", panel.best:IsShown() and panel.best.GetInfo().scheme == "price")
 	T.ok("overview: weekday names", has(box, "Mon") and has(box, "Sun"), box)
 

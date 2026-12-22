@@ -1269,15 +1269,17 @@ local function bandOf(it)
 	local first = 1
 	for i, p in ipairs(days) do
 		while days[first][1] <= p[1] - BAND_DAYS do first = first + 1 end
-		local vals = {}
+		local vals, qtys = {}, {}
 		for k = first, i do
 			local v = days[k][3] or days[k][2]
-			if v and v > 0 then vals[#vals + 1] = v end
+			if v and v > 0 then vals[#vals + 1] = v qtys[#vals] = days[k][4] or 0 end
 		end
 		if #vals >= BAND_MIN then
 			local mid = X.Median(vals)
+			-- (the price really moved: the range of the new one, from its first day on, as X.Stats does)
+			local new, at = X.PriceLevel(vals, qtys, mid)
 			local kept = {}
-			for _, v in ipairs(vals) do if not X.CrazyPrice(v, mid) then kept[#kept + 1] = v end end
+			for n = at or 1, #vals do if not X.CrazyPrice(vals[n], new or mid) then kept[#kept + 1] = vals[n] end end
 			if #kept >= BAND_MIN then
 				table.sort(kept)
 				band[#band + 1] = {p[1] * 86400 + 43200, quantile(kept, BAND_LO), quantile(kept, BAND_HI)}

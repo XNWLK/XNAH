@@ -84,15 +84,15 @@ T.scene("data: recording prices and the history strings", function()
 	local d = X.UnpackPoints(it.d)
 	T.check("one day point", #d, 1)
 	T.check("day point: lowest min", d[1][2], 90)
-	T.check("day point: average mkt", d[1][3], 115)
-	T.check("day point: 2 observations", d[1][5], 2)
+	T.check("day point: the newer mkt (it takes the place of the first)", d[1][3], 110)
+	T.check("day point: counted once", d[1][5], 1)
 	-- an older observation never replaces a newer one
 	X.Record("2589", t0 - 3600, 1, 1, 1, 1)
 	T.check("older observation ignored", it.cur.min, 90)
 	-- another minute: a second point
 	X.Record("2589", t0 + 120, 95, 130, 45, 3)
 	T.check("next minute: two points", #X.UnpackPoints(it.h), 2)
-	T.check("day point: three observations, average mkt", X.UnpackPoints(it.d)[1][3], 120)
+	T.check("day point: two observations, average mkt", X.UnpackPoints(it.d)[1][3], 120)
 	-- the saved data survives a reload (written as text and read back)
 	local h, dd = it.h, it.d
 	X = W.reload()

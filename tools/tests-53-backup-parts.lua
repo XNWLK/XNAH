@@ -320,7 +320,7 @@ T.scene("53 backup parts: \"one realm\": the file's realm goes to yours; charact
 	local X = W.login()
 	W.advance(5)
 	someData(X, 2592, "Wool Cloth", "B note", 3)
-	X.db.chars["Far Away"] = {money = 77, realm = "Elsewhere", at = X.Now()}
+	X.db.chars["Far Away"] = {money = 77, realm = "Realm 77", at = X.Now()} -- (a name would be this realm: tests-65)
 	local textB = W.logout()
 	W.reset()
 	W.realm = "Moonglade"

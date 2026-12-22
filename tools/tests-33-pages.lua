@@ -457,7 +457,7 @@ T.scene("pages: gold listed and sellers at each full scan", function()
 	W.list(2592, 300, 10, 2, "Bea")       -- 2 of 10 at 3s
 	W.list(15210, 50000, 1, 1, "Ann1")    -- one sword at 5g (Ann1 Smith sells cloth too)
 	W.ah[#W.ah + 1] = {itemID = 2770, count = 5, buyout = 0, bid = 100, owner = "Cid Smith", timeLeft = 2} -- bid only
-	local gold, units, owners = 0, 0, {}
+	local gold, units, owners = 0, 0, {} -- (each item's market value x units: here one price per item)
 	for _, a in ipairs(W.ah) do
 		gold = gold + (a.buyout or 0)
 		units = units + (a.count or 1)
@@ -469,7 +469,7 @@ T.scene("pages: gold listed and sellers at each full scan", function()
 	local scans = X.Scans("full")
 	local sc = scans[#scans]
 	T.check("one full scan", #scans, 1)
-	T.check("gold listed", sc and sc.gold, gold)
+	T.check("gold listed", sc and sc.value, gold)
 	T.check("items listed", sc and sc.units, units)
 	T.check("different sellers", sc and sc.sellers, T.count(owners))
 	T.check("auctions", sc and sc.auctions, #W.ah)
@@ -483,7 +483,7 @@ T.scene("pages: gold listed and sellers at each full scan", function()
 	W.advance(1)
 	local all = X.Scans()
 	T.check("all scans: two", #all, 2)
-	T.check("the search has no gold", all[2].gold, nil)
+	T.check("the search has no gold", all[2].value, nil)
 	T.check("full scans only: still one", #X.Scans("full"), 1)
 	-- a full scan without seller names (as on Forever): no sellers number
 	W.ah = {}
@@ -493,11 +493,11 @@ T.scene("pages: gold listed and sellers at each full scan", function()
 	T.ok("second full scan", T.fullScan(X))
 	W.advance(2)
 	scans = X.Scans("full")
-	T.check("second: gold", scans[2].gold, 4000)
+	T.check("second: gold", scans[2].value, 4000)
 	T.check("second: no seller names, no sellers number", scans[2].sellers, nil)
 	-- kept after a reload, at most X.MAX_SCANS
 	X = W.reload()
 	W.advance(1)
-	T.check("after a reload", X.Scans("full")[2].gold, 4000)
+	T.check("after a reload", X.Scans("full")[2].value, 4000)
 	T.ok("a limit on the list", X.MAX_SCANS >= 200, X.MAX_SCANS)
 end)

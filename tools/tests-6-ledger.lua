@@ -268,6 +268,7 @@ T.scene("wealth: two characters, other realm, deleting one", function()
 	T.check("Linen in my bags", parts.bags, 0)
 	T.check("Linen in total", total, 10)
 	-- another realm: its characters are not shown
+	X.S().oneRealm = false -- (no realm number here: with one realm every name would be this realm, tests-65)
 	W.realm = "Otherland"
 	X = W.reload()
 	W.advance(10)

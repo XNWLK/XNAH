@@ -4,6 +4,7 @@
 // the Warlock Sim addon's tools folder next to this project.
 //   node tools/test.js            all scenes
 //   node tools/test.js scan       only scenes whose title contains "scan"
+//   XNAH_PART=2/4 node tools/test.js  every 4th scene, starting with the second (check-all.js runs all the parts)
 //   XNAH_TIMES=1 node tools/test.js   also how long each scene took (XNAH_TIMES=live: each scene printed as it ends)
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..');
@@ -72,6 +73,8 @@ setString('__tool3', fs.readFileSync(path.join(ROOT, 'XNAH', 'WorthRules.lua'), 
 run('TOOL_SOURCES = {["sync-accounts.lua"] = __tool1, ["SaveFormat.lua"] = __tool2, ["WorthRules.lua"] = __tool3}', '=tools');
 setString('FILTER', process.argv[2] || '');
 setString('SHOW_TIMES', process.env.XNAH_TIMES ? (process.env.XNAH_TIMES === 'live' ? 'live' : '1') : '');
+const part = /^(\d+)\/(\d+)$/.exec(process.env.XNAH_PART || '');
+if (part) run('PART, PARTS = ' + part[1] + ', ' + part[2], '=part');
 let crashed = null;
 for (const f of fs.readdirSync(__dirname).filter(f => /^tests.*\.lua$/.test(f)).sort()) {
   try { run(fs.readFileSync(path.join(__dirname, f), 'utf8'), '@' + f); }

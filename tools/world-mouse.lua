@@ -112,9 +112,9 @@ function W.rehit()
 	if top ~= old then
 		W.mouseFocus = top
 		local s = old and old.scripts.OnLeave
-		if s then W.step(s, old) end
+		if s and W.hearsMouse(old) then W.step(s, old) end
 		s = top and top.scripts.OnEnter
-		if s then W.step(s, top, true) end
+		if s and W.hearsMouse(top) then W.step(s, top, true) end
 	end
 	return top
 end

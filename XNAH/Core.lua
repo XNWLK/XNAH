@@ -39,9 +39,10 @@ end)
 X.On("PLAYER_ENTERING_WORLD", function() if X.db then X.CheckRealm() end end)
 
 -- [[ blocked by the game ]] when the game says "XNAH has been blocked from an action only available to the Blizzard
--- UI", a red line in chat says which action it was, so Xn can send it in (once per action per session; the game's own
+-- UI", a red line in chat says which action it was, so it can be reported (once per action per session; the game's own
 -- message does not say which). XNAH never does protected actions itself, so this means some XNAH code ran inside the
 -- game's own code and the game then refused its own action (in v0.9.0: the bank opened empty after the auction house).
+X.ISSUES = "https://github.com/XNWLK/XNAH/issues"
 local blockedSeen = {}
 local function blocked(kind, addon, what)
 	if addon ~= ADDON then return end
@@ -49,10 +50,62 @@ local function blocked(kind, addon, what)
 	if blockedSeen[what] then return end
 	blockedSeen[what] = true
 	X.Print("|cffff4040the game " .. kind .. " this action and blamed XNAH: " .. what .. " (XNAH " .. tostring(X.VERSION) ..
-		"). Please send a screenshot to Xn's helper.|r")
+		"). Please report it, with a screenshot, at " .. X.ISSUES .. "|r")
 end
 X.On("ADDON_ACTION_FORBIDDEN", function(addon, what) blocked("refused", addon, what) end)
 X.On("ADDON_ACTION_BLOCKED", function(addon, what) blocked("blocked", addon, what) end)
+
+-- [[ deleting a realm's data ]] (/xnah forget, /xnah forget all, the buttons in Settings: UIScan.lua; they ask first)
+--   X.ForgetPrices(realmKey) only what Save data calls "Prices and price history" (X.BackupPartOf, Backup.lua): sales,
+--     buys, gold history, time at the auction house and notes stay
+--   X.ForgetRealm(realmKey) everything XNAH keeps for that realm
+-- realmKey nil = this realm. Both say in chat what was done and return true; while a scan or Slim down runs, or in
+-- combat, they do nothing, say why and return false, why. When the next full scan may be tried (scanNext) stays: that
+-- is the auction house's own waiting time, not data. Tracked items, characters, recipes, vendor prices and settings
+-- belong to no realm and stay.
+local function forget(key, what, all)
+	key = key or X.realmKey or X.RealmKey()
+	local r = X.db.realms[key]
+	if not r then
+		X.Print("there is no data of " .. key .. " to delete")
+		return false, "no data"
+	end
+	local why = X.BackupBlocked and X.BackupBlocked()
+	if why then
+		X.Print("nothing was deleted. " .. why)
+		return false, why
+	end
+	for field in pairs(r) do
+		if field ~= "scanNext" and (all or X.BackupPartOf(field, true) == "prices") then r[field] = nil end
+	end
+	r.items, r.scans = {}, {}
+	-- what was worked out from the old data goes too
+	X.statsCache = setmetatable({}, {__mode = "k"})
+	X.suffixIndex = nil
+	if X.TrendsForget then X.TrendsForget() end
+	if X.LedgerForget then X.LedgerForget() end
+	if X.DataHealthForget then X.DataHealthForget() end
+	X.Fire("XNAH_PRICES")
+	if all then X.Fire("XNAH_LEDGER") end
+	X.Print(what .. " of " .. key .. " deleted")
+	return true
+end
+function X.ForgetPrices(key) return forget(key, "prices and price history", false) end
+function X.ForgetRealm(key) return forget(key, "all data", true) end
+-- the questions asked before (the same words everywhere; "Sync accounts" joins the prices of all accounts, so it would
+-- bring them back)
+local function syncNote()
+	return type(X.db.sync) == "table" and " Sync accounts brings the prices back from your other accounts." or ""
+end
+function X.ForgetPricesText(key)
+	return "Delete all prices and the price history of " .. (key or X.realmKey or X.RealmKey()) ..
+		"? This cannot be undone. Your sales, purchases, gold history and notes stay." .. syncNote()
+end
+function X.ForgetRealmText(key)
+	return "Delete EVERYTHING of " .. (key or X.realmKey or X.RealmKey()) .. ": prices and price history, your sales, " ..
+		"purchases, expired and cancelled auctions, your gold history, your time at the auction house and your notes on " ..
+		"graphs? This cannot be undone." .. syncNote()
+end
 
 local HELP = {
 	"/xnah - open or close the window (it also opens by itself beside the auction house)",
@@ -68,7 +121,8 @@ local HELP = {
 	"/xnah size 120 - window size in % (60 to 160; 100 = normal)",
 	"/xnah debug - more messages",
 	"/xnah dc - check the click search on items in XNAH and the Search AH button (/xnah dc on: a line for each click and double-click, /xnah dc off)",
-	"/xnah forget - delete this realm's price data (asks first)",
+	"/xnah forget - delete this realm's prices and price history (asks first); your sales, purchases, gold history and notes stay",
+	"/xnah forget all - delete everything of this realm, also your sales, purchases, gold history and notes (asks first)",
 }
 SLASH_XNAH1 = "/xnah"
 SlashCmdList.XNAH = function(msg)
@@ -110,14 +164,15 @@ SlashCmdList.XNAH = function(msg)
 		X.Print("debug " .. (X.S().debug and "on" or "off"))
 		local split = X.S().debug and X.BonusSplitText and X.BonusSplitText()
 		if split then X.Print("|cff999999" .. split .. "|r") end
+		if X.S().debug and X.LedgerMailTimes then X.Print("|cff999999" .. X.LedgerMailTimes() .. "|r") end
 	elseif cmd == "forget" then
-		if X.Confirm then
-			X.Confirm("Delete all price data of " .. (X.realmKey or "this realm") .. "?", function()
-				X.db.realms[X.realmKey or X.RealmKey()] = nil
-				X.Realm()
-				X.Fire("XNAH_PRICES")
-				X.Print("price data deleted")
-			end)
+		local realm, what = X.realmKey or X.RealmKey(), rest:lower()
+		if what == "" then
+			X.Confirm(X.ForgetPricesText(realm), function() X.ForgetPrices(realm) end)
+		elseif what == "all" then
+			X.Confirm(X.ForgetRealmText(realm), function() X.ForgetRealm(realm) end)
+		else
+			X.Print("/xnah forget deletes this realm's prices, /xnah forget all deletes everything of it (both ask first)")
 		end
 	elseif cmd == "help" or cmd == "?" then
 		for _, l in ipairs(HELP) do X.Print(l) end

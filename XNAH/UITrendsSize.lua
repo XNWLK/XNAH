@@ -3,7 +3,7 @@
 -- Tiles: each one now and against about 7 days ago. A graph of the one picked (buttons above it) over 7 days to a
 -- year. Under it two small bar charts: how full the auction house is on each weekday and at each hour of the day
 -- (each scan against the scans within 3 days of it, so a growing auction house does not tip it). Scans saved by
--- older versions of XNAH have no gold or units: those points are left out.
+-- older versions of XNAH have no gold (or counted it another way) or units: those points are left out.
 local ADDON, X = ...
 local K, UI = X.K, X.UI
 
@@ -14,15 +14,16 @@ X.Default("trendsSizeShow", 1)  -- the measure on the graph (an index of MEASURE
 X.Default("trendsSizeRange", 2) -- the graph's period (an index of UI.TRENDS_RANGES)
 
 local MEASURES = {
-	{"gold", "Gold listed", 84, "Gold listed", "Every buyout on the auction house added up (price of one x how many), " ..
-		"at each full scan."},
+	{"value", "Gold listed", 84, "Gold listed", "What everything on the auction house is worth, at each full scan: each " ..
+		"item's market value x how many are listed (so a few absurd prices do not count). Full scans made before this " ..
+		"was counted this way are left out."},
 	{"auctions", "Auctions", 70, "Auctions", "How many auctions were up at each full scan."},
 	{"items", "Different items", 100, "Different items", "How many different items were listed at each full scan."},
 	{"units", "Units listed", 84, "Units listed", "How many items were listed in all (a stack of 20 counts 20), at each full scan."},
 }
 local TILES = {
-	{"Gold listed", "Every buyout on the auction house added up, at the last full scan. Next to it: the change against " ..
-		"a full scan about 7 days before."},
+	{"Gold listed", "What everything on the auction house is worth, at the last full scan: each item's market value x how " ..
+		"many are listed. Next to it: the change against a full scan about 7 days before."},
 	{"Auctions", "How many auctions were up at the last full scan, and the change against about 7 days before."},
 	{"Different items", "How many different items were listed at the last full scan, and the change against about 7 days before."},
 	{"Units listed", "How many items were listed in all at the last full scan (a stack of 20 counts 20), and the change " ..
@@ -168,7 +169,7 @@ refresh = function(page)
 	local last = size.last
 	for i, m in ipairs(MEASURES) do
 		local v = last and last[m[1]]
-		local text = type(v) == "number" and (m[1] == "gold" and X.Money(v, true) or X.Num(v)) or nil
+		local text = type(v) == "number" and (m[1] == "value" and X.Money(v, true) or X.Num(v)) or nil
 		local ch = size.change[m[1]]
 		UI.SetTile(t[i], text, ch and (UI.TrendsPct(ch, 0) .. GREY .. " in 7 days") or (last and "7 days ago: -" or nil))
 	end
@@ -184,12 +185,12 @@ refresh = function(page)
 	if #scans == 0 then
 		empty = "No full scans yet. Open the auction house and press Full scan."
 	elseif #size[m[1]] == 0 then
-		empty = "The full scans so far do not have this number (older versions of XNAH did not save it)."
+		empty = "No full scan with this number yet: it starts with your next full scan."
 	else
 		empty = "No full scans in this time - pick a longer period."
 	end
 	page.graph:SetSeries(#pts > 0 and {{points = pts, label = m[2], color = {1, 0.82, 0}, width = 2}} or {},
-		{labels = m[1] == "gold" and "money" or "number", empty = empty})
+		{labels = m[1] == "value" and "money" or "number", empty = empty})
 	-- the weekday and hour charts
 	local pat = size.pattern
 	local need = pat.need

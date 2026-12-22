@@ -19,6 +19,7 @@
 -- character, item, count and price, mail times at most DUP_SECS apart, one entry without a buyer and the other with
 -- one (each entry used once, closest times first). Entries with the same buyer (or both without) are kept: one mail
 -- read twice always had the same fingerprint, so those are separate sales (several auctions bought one after another).
+-- Also kept: entries marked own = true (Ledger.lua, markOwn: surely two mails).
 --
 -- [[ net worth history ]] XNAHDB.worth[character] = "day,copper;..." (Inventory.lua). Points written before this
 -- version counted auctions that had already sold or run out. X.WorthFixChar lowers them, once per character
@@ -467,7 +468,7 @@ function X.LedgerDupes(L, rep)
 				for _, a in ipairs(idx) do
 					for _, b in ipairs(idx) do
 						local ea, eb = list[a], list[b]
-						if blank(ea.who) and not blank(eb.who) then
+						if blank(ea.who) and not blank(eb.who) and not (ea.own or eb.own) then
 							local dt = math.abs(ea.t - eb.t)
 							if dt <= DUP_SECS then pairsList[#pairsList + 1] = {a = a, b = b, dt = dt} end
 						end

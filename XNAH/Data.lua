@@ -3,9 +3,11 @@
 -- XNAHDB = {
 --   v = 2 (the file's form: item records and shape entries as lists, SaveFormat.lua; 1 = records only), settings = {...},
 --   realms = {["Realm <id>"] = {items = {[key] = item}, scans = {scan, ...} (oldest first, the last X.MAX_SCANS),
---     lastFull = t, notes = {[day] = {t, x}} (your notes on the graphs, GraphNotes.lua)}},
+--     lastFull = t (when the last full scan was finished and saved), scanNext = t (when the next one may be tried, Scan.lua),
+--     notes = {[day] = {t, x}} (your notes on the graphs, GraphNotes.lua)}},
 --     scan = {t, kind ("full" or what a search scan was for), items, auctions, secs (how long it took), skipped,
---       full scans also: gold (copper: every buyout listed, price of one x count, added up), units (how many items were
+--       full scans also: value (copper: each item's market value x how many are listed; up to v0.23.2 "gold" = every
+--       buyout added up, not used any more), noLink (auctions that came without an item link), units (how many items were
 --       listed), sellers (different sellers, only when the game gives seller names in the full scan - on Forever it
 --       does not, so it stays empty)}
 --   vsell = {[itemID] = copper}      what a vendor pays for one (the game's sell price, cached for every item seen)
@@ -13,6 +15,7 @@
 --   recipes = {[recipeID] = see Craft.lua}
 --   watch = {[key] = true}          the watch list (starred items)
 --   watchOrder = {key, ...}         your order of the tracked list (dragged in the Items view; X.WatchOrder)
+--   lastRealm = key                 the realm of last time: "Realm <id>", or the first name used where the game gives no number
 --   cleanup = 3                     the saved data of features taken out was deleted (X.CleanRemoved)
 --   bonusSplit = 1, bonusSplitReport = {counts}, bonusLedger = true   the random-bonus split was done (X.CleanBonuses,
 --     end of this file); realms[...].bonusNames = {[key] = true} records whose names still wait for the game
@@ -160,14 +163,36 @@ X.Default("oneRealm", true)
 function X.RealmKey()
 	local id = realmID()
 	local one = X.db and X.db.settings and X.db.settings.oneRealm
-	if one and type(X.db.lastRealm) == "string" and X.db.lastRealm:find("^Realm %d") then return X.db.lastRealm, id ~= nil end
+	local last = X.db and type(X.db.lastRealm) == "string" and X.db.lastRealm ~= "" and X.db.lastRealm or nil
+	local numbered = last and last:find("^Realm %d") ~= nil
+	if one and numbered then return last, id ~= nil end
 	if id then return "Realm " .. id, true end
-	if X.db and type(X.db.lastRealm) == "string" and X.db.lastRealm ~= "" then return X.db.lastRealm, false end
+	if numbered then return last, false end
 	local guess = X.GuessRealmKey()
 	if guess then return guess, false end
-	local name = X.Plain(GetRealmName and GetRealmName())
+	-- the game gives no realm number at all: the name, which may be blank or another one at each login. With one realm:
+	-- the first name used stays (X.MigrateRealms remembers it and joins the others in)
+	if one and last then return last, false end
+	local name = one and X.FirstNamedRealm() or X.Plain(GetRealmName and GetRealmName())
 	if name and name ~= "" then return name, false end
 	return "Realm ?", false
+end
+-- a realm key that is not a name: blank, "Realm ?", or only a faction
+local function blankKey(k)
+	return type(k) ~= "string" or k == "" or k == "-Alliance" or k == "-Horde" or k:find("^Realm %?") ~= nil
+end
+-- the realm in the saved data kept under a name (no number) with the newest full scan, then the most items; none: the
+-- name the game gives now
+function X.FirstNamedRealm()
+	local best, bestT, bestN
+	for k, r in pairs(X.db and X.db.realms or {}) do
+		if type(r) == "table" and not blankKey(k) and not k:find("^Realm %d") then
+			local t, n = r.lastFull or 0, 0
+			for _ in pairs(r.items or {}) do n = n + 1 end
+			if not best or t > bestT or (t == bestT and (n > bestN or (n == bestN and k < best))) then best, bestT, bestN = k, t, n end
+		end
+	end
+	return best or X.Plain(GetRealmName and GetRealmName())
 end
 
 -- one realm's saved data into another: newest price per item, ledgers and scan lists joined, the rest filled in
@@ -180,6 +205,11 @@ local function joinRealm(to, r)
 	table.sort(to.scans, function(x, y) return (x.t or 0) < (y.t or 0) end)
 	while #to.scans > (X.MAX_SCANS or 500) do table.remove(to.scans, 1) end
 	if r.lastFull and (not to.lastFull or r.lastFull > to.lastFull) then to.lastFull = r.lastFull end
+	-- (when the next full scan may be tried: the wait of the later one)
+	if to.scanNext or r.scanNext then
+		local function nextOf(x) return x.scanNext or 0 end
+		to.scanNext = math.max(nextOf(to), nextOf(r))
+	end
 	if r.ledger then
 		to.ledger = to.ledger or {}
 		for kind, list in pairs(r.ledger) do
@@ -191,6 +221,30 @@ local function joinRealm(to, r)
 				if #to.ledger[kind] > 0 and type(to.ledger[kind][1]) == "table" then
 					table.sort(to.ledger[kind], function(x, y) return (x.t or 0) < (y.t or 0) end)
 				end
+			elseif (kind == "postsSince" or kind == "depSince") and type(list) == "number" then -- (noted since: the earlier one)
+				to.ledger[kind] = math.min(type(to.ledger[kind]) == "number" and to.ledger[kind] or list, list)
+			elseif to.ledger[kind] == nil then
+				to.ledger[kind] = list
+			end
+		end
+	end
+	-- each character's gold ("day,copper;..."): the characters of both, the days of both (a day in both: to's)
+	if type(r.goldHist) == "table" and type(to.goldHist) == "table" then
+		for c, text in pairs(r.goldHist) do
+			local have = to.goldHist[c]
+			if type(have) ~= "string" or have == "" then
+				to.goldHist[c] = text
+			elseif type(text) == "string" and text ~= have then
+				local byDay, ds = {}, {}
+				for _, s in ipairs({have, text}) do
+					for p in s:gmatch("[^;]+") do
+						local d = X.n36(p:match("^([^,]*)"))
+						if d and not byDay[d] then byDay[d] = p ds[#ds + 1] = d end
+					end
+				end
+				table.sort(ds)
+				for i, d in ipairs(ds) do ds[i] = byDay[d] end
+				to.goldHist[c] = table.concat(ds, ";")
 			end
 		end
 	end
@@ -218,9 +272,15 @@ end
 function X.MigrateRealms(key)
 	local db = X.db
 	local id = key:match("^Realm (%d+)$")
-	if not id then return 0 end
+	-- no realm number from the game: with one realm, every other name (and what was filed under none) joins the first
+	-- one, which is remembered; without that setting realms stay apart. A number coming later joins it all as usual.
+	if not id then
+		if not X.S().oneRealm or blankKey(key) then return 0 end
+		db.lastRealm = key
+	end
 	local function old(k)
 		if not k or k == key then return false end
+		if not id then return blankKey(k) or not k:find("^Realm %d") end
 		if k:match("^Realm " .. id .. "%-") then return true end -- this realm, one faction
 		if X.S().oneRealm and k:find("^Realm %d") then return true end -- one realm: every realm number is this realm
 		if k == "Realm ?" or k:find("^Realm %?") then return true end -- filed before the game knew the realm
@@ -616,6 +676,83 @@ local function crazy(v, m)
 	return v > m * f or v < m / f
 end
 X.CrazyPrice = crazy
+-- are two prices about the same (at most twice apart)?
+local NEAR = 2
+local function near(a, b)
+	return a and b and a > 0 and b > 0 and a <= b * NEAR and b <= a * NEAR
+end
+-- [[ a real new price ]] A crazy price is one odd scan or day. But a price can really move that far (Demonsage: 53s to
+-- 2g 50s within two weeks), and then the old middle value called every new day crazy until half of the month had the new
+-- price. So a row of days on the same side of the typical price m (over twice as high, or under half) is a real price
+-- when its middle is far off m and either 3 priced days one after the other agree (at most twice apart) or it is 5 days
+-- long, on days with enough listed: 10 units and a quarter of what is usually listed, so that one seller with a few
+-- silly listings cannot fake it.
+-- vals = the prices of the priced days, oldest first (none nil), qtys = how many were listed on each, m = the typical price
+local LEVEL_DAYS, LEVEL_LONG, LEVEL_UNITS, LEVEL_PART = 3, 5, 10, 0.25
+-- which side of m: 1 (over twice as high), -1 (under half), 0 (about m)
+local function sideOf(v, m)
+	if v > m * NEAR then return 1 end
+	if v < m / NEAR then return -1 end
+	return 0
+end
+-- the middle price of the days a..b when they are a real price, else nil
+local function realRun(vals, qtys, m, a, b)
+	if b - a + 1 < LEVEL_DAYS then return nil end
+	local run = {}
+	for i = a, b do run[#run + 1] = vals[i] end
+	local mid = median(run)
+	if not crazy(mid, m) then return nil end
+	local all = {}
+	for i = 1, #vals do all[i] = qtys[i] or 0 end
+	local need = math.max(LEVEL_UNITS, median(all) * LEVEL_PART)
+	local row, enough, lo, hi = 0, 0, nil, nil
+	for i = a, b do
+		local v = vals[i]
+		if (qtys[i] or 0) >= need then
+			enough = enough + 1
+			row, lo, hi = 0, v, v
+			-- the days up to this one that agree with each other
+			for j = i, math.max(a, i - LEVEL_DAYS + 1), -1 do
+				local w = vals[j]
+				lo, hi = math.min(lo, w), math.max(hi, w)
+				if (qtys[j] or 0) < need or not near(lo, hi) then break end
+				row = row + 1
+			end
+			if row >= LEVEL_DAYS then return mid end
+		end
+	end
+	if enough >= LEVEL_LONG then return mid end
+	return nil
+end
+-- the newest days have a new price -> that price, the number of its first day in vals; nil when they have not
+function X.PriceLevel(vals, qtys, m)
+	local n = #vals
+	if n < LEVEL_DAYS or not m or m <= 0 then return nil end
+	local side = sideOf(vals[n], m)
+	if side == 0 then return nil end
+	local a = n
+	while a > 1 and sideOf(vals[a - 1], m) == side do a = a - 1 end
+	local mid = realRun(vals, qtys, m, a, n)
+	if mid then return mid, a end
+	return nil
+end
+-- every row of days with a real price of its own, for graphs (the old price stays on them, and the new one shows):
+-- -> {[number of the day in vals] = the middle price of its row}
+function X.RealPrices(vals, qtys, m)
+	local out = {}
+	if not m or m <= 0 then return out end
+	local i, n = 1, #vals
+	while i <= n do
+		local side, b = sideOf(vals[i], m), i
+		while b < n and sideOf(vals[b + 1], m) == side do b = b + 1 end
+		if side ~= 0 then
+			local mid = realRun(vals, qtys, m, i, b)
+			if mid then for k = i, b do out[k] = mid end end
+		end
+		i = b + 1
+	end
+	return out
+end
 -- is v crazy against the last scans of a history text h? The middle of the values (market value, else lowest price) of
 -- its last 9 points, from the points that lie whole within its last 400 characters; needs 3 such values. Read with
 -- patterns where they stand (a full scan records thousands of items: no table per point; two small tables reused).
@@ -661,7 +798,14 @@ local function crazyTail(h, v)
 	if m < 3 then return false end
 	local mid
 	if m % 2 == 1 then mid = vals[(m + 1) / 2] else mid = (vals[m / 2] + vals[m / 2 + 1]) / 2 end
-	return crazy(v, mid)
+	if not crazy(v, mid) then return false end
+	-- second result: the newest of those prices
+	for i = n, math.max(1, n - TAIL_POINTS + 1), -1 do
+		local slot = (i - 1) % TAIL_POINTS + 1
+		local pv = n36(ringC[slot]) or n36(ringB[slot])
+		if pv then return true, pv end
+	end
+	return true
 end
 X.CrazyTail = crazyTail -- (tests)
 
@@ -676,14 +820,19 @@ function X.Record(key, t, min, mkt, qty, auc, name, quality)
 	local prev = it.cur
 	it.cur = {t = t, min = min, mkt = mkt, qty = qty, auc = auc}
 	local S = X.S()
-	-- a crazy price (far off the middle of the last scans) stays out of the history - unless 3 scans in a row say so
+	-- a crazy price (far off the middle of the last scans) stays out of the history - unless 3 scans in a row say so.
+	-- Once the third was taken the next ones at about its price are taken too (each used to need 3 in a row again, so a
+	-- real new price took more than a week to come into the history)
 	local v = mkt or min
 	-- (only the end of the text: the last scans - a full scan records thousands of items, no unpacking)
-	if v and it.h and it.h ~= "" and crazyTail(it.h, v) then
-		it.ox = (it.ox or 0) + 1
-		if it.ox < 3 then
-			X.statsCache[it] = nil
-			return it
+	if v and it.h and it.h ~= "" then
+		local far, last = crazyTail(it.h, v)
+		if far and not (last and near(v, last)) then
+			it.ox = (it.ox or 0) + 1
+			if it.ox < 3 then
+				X.statsCache[it] = nil
+				return it
+			end
 		end
 	end
 	it.ox = nil
@@ -695,10 +844,12 @@ function X.Record(key, t, min, mkt, qty, auc, name, quality)
 	-- scan point
 	local point = packPoint(math.floor(t / 60), min, mkt, qty, auc)
 	local h = it.h
+	local again -- the point of this very minute that this one replaces
 	if h and h ~= "" then
 		-- a second observation in the same minute replaces the first
 		local tail = h:match("[^;]*$")
 		if tail and n36(tail:match("^([^,]*)")) == math.floor(t / 60) then
+			again = unpackPoints(tail)[1]
 			h = h:sub(1, #h - #tail) .. point
 		else
 			h = h .. ";" .. point
@@ -713,7 +864,18 @@ function X.Record(key, t, min, mkt, qty, auc, name, quality)
 	local tail = d:match("[^;]*$") or ""
 	local last = tail ~= "" and unpackPoints(tail)[1]
 	local newTail
-	if last and last[1] == day then
+	if last and last[1] == day and again then
+		-- (it takes the place of that point in the day's averages too: a list that comes in parts counts once)
+		local n = last[5] or 1
+		local function swap(avg, old, new)
+			if not new then return avg end
+			if not avg or not old or n <= 1 then return n <= 1 and new or avg or new end
+			return math.max(0, avg + (new - old) / n)
+		end
+		local dmin = (last[2] and min) and math.min(last[2], min) or (last[2] or min)
+		newTail = packPoint(day, dmin, swap(last[3], again[3], mkt), swap(last[4], again[4], qty or 0), n)
+		d = d:sub(1, #d - #tail) .. newTail
+	elseif last and last[1] == day then
 		local n = last[5] or 1
 		local dmin = (last[2] and min) and math.min(last[2], min) or (last[2] or min)
 		local dmkt = (last[3] and mkt) and (last[3] * n + mkt) / (n + 1) or (last[3] or mkt)
@@ -1061,6 +1223,8 @@ function X.MarketValue(list)
 end
 
 -- [[ numbers from the history ]] cached per item until its next observation
+-- (typical = the middle price the silly ones are measured against; since = the first day of a real new price, before = the
+-- typical price until then, only when the price really moved over 4 times, X.PriceLevel)
 -- stats = {avg3, avg7, avg14, avg30, low30, high30, trend (% per week), vol (% day to day spread), qty7 (average
 -- listed), supply (% now vs qty7), days (days with data), first (oldest day)}
 local function regression(xs, ys)
@@ -1081,25 +1245,36 @@ function X.Stats(key)
 	local cached = X.statsCache[it]
 	if cached and cached.today == today then return cached end
 	local days = unpackPoints(it.d)
-	-- the typical price: the middle of the last 30 days and the price now; day prices far off it are left out
-	local vals = {}
-	for i = #days, 1, -1 do
+	-- the typical price: the middle of the last 30 days and the price now; day prices far off it are left out.
+	-- When the newest days have a real new price (X.PriceLevel), that is the typical price, and the days before it
+	-- (since = its first day) count no more: averages, usual price, trend are the new price's
+	local vals, qtys, dayOf = {}, {}, {}
+	for i = 1, #days do
 		local p = days[i]
-		if p[1] <= today - 30 then break end
 		local v = p[3] or p[2]
-		if v then vals[#vals + 1] = v end
+		if v and p[1] > today - 30 then vals[#vals + 1] = v qtys[#vals] = p[4] or 0 dayOf[#vals] = p[1] end
 	end
+	local priced = #vals
 	if it.cur and (it.cur.mkt or it.cur.min) then vals[#vals + 1] = it.cur.mkt or it.cur.min end
 	local typical = #vals >= 3 and median(vals) or nil
-	local dropped = 0
+	local dropped, since, before = 0, nil, nil
 	if typical then
+		local now = vals[priced + 1]
+		vals[priced + 1] = nil
+		local new, at
+		-- (the price now is back at the old one: nothing new)
+		if not now or sideOf(now, typical) ~= 0 then new, at = X.PriceLevel(vals, qtys, typical) end
+		if new then before, typical, since = typical, new, dayOf[at] end
 		local kept = {}
 		for _, p in ipairs(days) do
-			if crazy(p[3] or p[2], typical) then dropped = dropped + 1 else kept[#kept + 1] = p end
+			if since and p[1] < since then -- (the price before)
+			elseif crazy(p[3] or p[2], typical) then dropped = dropped + 1
+			else kept[#kept + 1] = p end
 		end
 		days = kept
 	end
-	local s = {days = #days, first = days[1] and days[1][1], today = today, typical = typical, dropped = dropped}
+	local s = {days = #days, first = days[1] and days[1][1], today = today, typical = typical, dropped = dropped,
+		since = since, before = before}
 	local function avg(n)
 		local sum, c = 0, 0
 		for i = #days, 1, -1 do
@@ -1196,21 +1371,30 @@ function X.History(key, from, raw)
 	if raw or #out < 3 then return out end
 	-- crazy prices left out: the typical price is the middle of each day's middle price (a day with many scans counts
 	-- once, like a day with one) and the price now
-	local byDay, order = {}, {}
+	-- (a price that really moved keeps both its old and its new days: X.RealPrices)
+	local byDay, order, listed = {}, {}, {}
 	for _, p in ipairs(out) do
 		local v = p[3] or p[2]
 		if v then
 			local d = math.floor(p[1] / 86400)
 			if not byDay[d] then byDay[d] = {} order[#order + 1] = d end
 			table.insert(byDay[d], v)
+			listed[d] = math.max(listed[d] or 0, p[4] or 0)
 		end
 	end
-	local vals = {}
-	for _, d in ipairs(order) do vals[#vals + 1] = median(byDay[d]) end
+	local vals, qtys, priced = {}, {}, #order
+	for i, d in ipairs(order) do vals[i], qtys[i] = median(byDay[d]), listed[d] end
 	if it.cur and (it.cur.mkt or it.cur.min) then vals[#vals + 1] = it.cur.mkt or it.cur.min end
 	local m = median(vals)
+	vals[priced + 1] = nil
+	local real, realOf = X.RealPrices(vals, qtys, m), {}
+	for i, d in ipairs(order) do realOf[d] = real[i] end
 	local kept = {}
-	for _, p in ipairs(out) do if not crazy(p[3] or p[2], m) then kept[#kept + 1] = p end end
+	for _, p in ipairs(out) do
+		local v = p[3] or p[2]
+		local mid = realOf[math.floor(p[1] / 86400)]
+		if not crazy(v, m) or (mid and not crazy(v, mid)) then kept[#kept + 1] = p end
+	end
 	return kept
 end
 function X.HistoryRaw(it, from)

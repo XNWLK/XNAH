@@ -182,20 +182,20 @@ T.scene("trends 34: the size of the auction house from the full scans", function
 	while t <= now do
 		local hour = math.floor((t % DAY) / 3600)
 		local auctions = hour == 18 and 1200 or 1000
-		scans[#scans + 1] = {t = t, kind = "full", items = 600, auctions = auctions, gold = auctions * 100, units = auctions * 3}
+		scans[#scans + 1] = {t = t, kind = "full", items = 600, auctions = auctions, value = auctions * 100, units = auctions * 3}
 		scans[#scans + 1] = {t = t + 60, kind = "tracked", items = 3, auctions = 5}
 		t = t + 3 * 3600
 	end
 	local full = X.Scans("full")
 	local size = X.TrendsSize(full)
 	local withGold = 0
-	for _, sc in ipairs(full) do if sc.gold then withGold = withGold + 1 end end
-	T.check("gold: only scans that have it", #size.gold, withGold)
+	for _, sc in ipairs(full) do if sc.value then withGold = withGold + 1 end end
+	T.check("gold: only scans that have it", #size.value, withGold)
 	T.check("auctions: every full scan", #size.auctions, #full)
 	T.ok("the last scan", size.last == full[#full])
 	T.ok("about 7 days before it", size.ago and math.abs((size.last.t - size.ago.t) - 7 * DAY) <= 3 * 3600)
-	local a, b = size.last.gold, size.ago.gold
-	T.near("gold: change", size.change.gold, (a / b - 1) * 100, 1e-9)
+	local a, b = size.last.value, size.ago.value
+	T.near("gold: change", size.change.value, (a / b - 1) * 100, 1e-9)
 	local pat = size.pattern
 	T.ok("hours: enough", pat.hoursOK == true, pat.scans)
 	T.ok("weekdays: enough", pat.daysOK == true)
@@ -205,7 +205,7 @@ T.scene("trends 34: the size of the auction house from the full scans", function
 	T.ok("hours: emptier at 06:00 UTC", (pat.hours[hr6].pct or 0) < 0, pat.hours[hr6].pct)
 	-- nothing at all
 	local none = X.TrendsSize({})
-	T.ok("no scans: nothing", #none.gold == 0 and none.last == nil and not none.pattern.daysOK)
+	T.ok("no scans: nothing", #none.value == 0 and none.last == nil and not none.pattern.daysOK)
 end)
 
 -- opens the Trends view on a page and lets its sliced work finish
@@ -376,7 +376,7 @@ T.scene("trends 34: the four pages with a 10-day market", function()
 	T.ok("size: gold tile", has(W.plain(p.tiles[1].value:GetText()), "g"), p.tiles[1].value:GetText())
 	T.ok("size: change in 7 days", has(W.plain(p.tiles[2].sub:GetText()), "in 7 days"), p.tiles[2].sub:GetText())
 	local fulls = 0
-	for _, sc in ipairs(X.Scans("full")) do if sc.gold then fulls = fulls + 1 end end
+	for _, sc in ipairs(X.Scans("full")) do if sc.value then fulls = fulls + 1 end end
 	T.ok("size: ten days of full scans", fulls >= 9, fulls)
 	T.check("size: one point per full scan", #p.graph.GetInfo().series[1].pts, fulls)
 	T.check("size: money labels for gold", p.graph.GetInfo().labels, "money")

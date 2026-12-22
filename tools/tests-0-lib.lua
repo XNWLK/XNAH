@@ -37,6 +37,9 @@ function T.note(text) T.notes[#T.notes + 1] = "  " .. text end
 -- a scene: errors thrown, Lua errors caught by the world and error lines printed in chat all fail it
 function T.scene(title, fn)
 	if FILTER ~= "" and not title:lower():find(FILTER:lower(), 1, true) then return end
+	-- (one part of several: every PARTS-th scene; check-all.js runs all parts side by side)
+	T.sceneNo = (T.sceneNo or 0) + 1
+	if PARTS and (T.sceneNo - 1) % PARTS ~= PART - 1 then return end
 	T.current = title
 	W.errors = W.errors or {}
 	local started = os.clock()

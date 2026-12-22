@@ -14,7 +14,8 @@
 -- again (a little per frame) and drop the kept column orders; anything else works out every row again. A row keeps its
 -- numbers in the array part of its table (under a third of a table with named fields); r.trend etc. still
 -- read by name through ROW_MT. A while after the window closed UI.lua lets the rows go (UI.MarketForget).
--- Also here: UI.NumberTiles / UI.SetTile, the small number tiles the other views use too.
+-- Also here, for the other views too: UI.NumberTiles / UI.SetTile (small number tiles), UI.UsualPct (a price as % of the
+-- usual price), UI.NoFullScan (nothing scanned yet).
 -- Layout (UI.W x UI.H, read when the view is built): tiles 46 high at the top; filters at y -54; the list from y -100;
 -- a footer line at the bottom.
 local ADDON, X = ...
@@ -58,6 +59,20 @@ function UI.SetTile(t, value, sub)
 	t.value:SetText(value or NONE)
 	t.sub:SetText(sub and (GREY .. sub .. "|r") or "")
 end
+
+-- [[ the same words on every page ]]
+-- a price against the usual price, coloured: always "80%", never "-20%" (p = 100: as usual; green = cheaper, red = dearer)
+function UI.UsualPct(p)
+	if not p then return NONE end
+	if p >= 999.5 then return "|cfff87171>999%|r" end
+	local col = p < 99.5 and "|cff4ade80" or (p > 100.5 and "|cfff87171" or "|cffffffff")
+	return col .. string.format("%d%%", math.floor(p + 0.5)) .. "|r"
+end
+UI.USUAL_TIP = "100% = the usual price. Under 100% (green): cheaper than usual, 80% = a fifth cheaper. Over 100% (red): " ..
+	"dearer than usual, 150% = half as much again."
+-- no full scan was ever saved on this realm: XNAH knows next to nothing yet, and the pages say what to do first
+function UI.NoFullScan() return (UI.LastFullScan() or 0) <= 0 end
+UI.SCAN_FIRST = "do a full scan first" -- (the end of a sentence)
 
 -- [[ state ]]
 local rows            -- one row per known item, in the order of the item keys (nil until first worked out)
@@ -758,8 +773,9 @@ local COLUMNS = {
 		return money(r.min, r.stale)
 	end, sort = function(r) return r[R_MIN] end},
 	{"Market value", 78, "RIGHT", text = function(r) return money(r.mkt, r.stale) end, sort = function(r) return r[R_MKT] end},
-	-- the cheapest listing against the usual price (30-day average, else 7 or 3 days): under = cheap now
-	{"vs usual", 58, "RIGHT", text = function(r) return r.vs and X.Pct(r.vs, true) or NONE end, sort = function(r) return r[R_VS] end},
+	-- the cheapest listing against the usual price (30-day average, else 7 or 3 days). r.vs: how far from it in %, 0 = as
+	-- usual; shown as everywhere in XNAH: 100% = as usual
+	{"% usual", 58, "RIGHT", text = function(r) return UI.UsualPct(r.vs and r.vs + 100) end, sort = function(r) return r[R_VS] end},
 	{"Trend/wk", 70, "RIGHT", text = function(r)
 		if not r.trend then return NONE end
 		return X.Arrow(r.trend) .. " " .. X.Pct(r.trend)
@@ -790,8 +806,7 @@ local COLUMN_TIPS = {
 	"The lowest price of one at the last scan. \"none\" = none listed then. Dimmed = an old price (see Settings: " ..
 		"prices count as old after).",
 	"What one sells for right now: the average of the cheapest listings, with prices far off the rest left out.",
-	"The cheapest price now against the usual price (the average of the last 30 days, else 7 or 3 days). Under 0% = " ..
-		"cheaper than usual right now, over 0% = dearer.",
+	"The cheapest price now against the usual price (the average of the last 30 days, else 7 or 3 days). " .. UI.USUAL_TIP,
 	"How much the price goes up or down in a week, from the last days of scans. Arrow up = rising, down = falling.",
 	"How much the price jumps from day to day. Green = steady (under 10%), yellow = some ups and downs, red = wild " ..
 		"(over 25%).",
@@ -835,7 +850,7 @@ local function refreshTiles(panel)
 	local realm = X.Realm()
 	local since, n = X.Now() - 86400, 0
 	for _, s in ipairs(realm.scans or {}) do if (s.t or 0) >= since then n = n + 1 end end
-	UI.SetTile(t[3], X.Num(n), "full " .. X.Ago(realm.lastFull))
+	UI.SetTile(t[3], X.Num(n), UI.NoFullScan() and "no full scan" or "full " .. X.Ago((UI.LastFullScan())))
 end
 
 -- [[ the view ]]
@@ -993,7 +1008,7 @@ local function build(panel)
 	help:SetWidth(250)
 	function panel.footerUpdate()
 		local total = rows and #rows or 0
-		local text = X.Num(total) .. " items, last full scan " .. X.Ago(X.Realm().lastFull)
+		local text = X.Num(total) .. " items, " .. (UI.NoFullScan() and "no full scan yet" or "full scan " .. X.Ago((UI.LastFullScan())))
 		if building then text = text .. "   " .. progress end
 		if waiting then text = text .. "   Sorting..." end
 		if rows and #shown ~= total then text = text .. "   -   " .. X.Num(#shown) .. " match" end
@@ -1002,8 +1017,7 @@ local function build(panel)
 		if not rows then
 			tbl.empty:SetText("Reading prices...")
 		elseif total == 0 then
-			tbl.empty:SetText("No prices yet. Open the auction house and do a full scan (the Full scan button at the top " ..
-				"of this window, or Settings).")
+			tbl.empty:SetText("No prices yet. Open the auction house and press Full scan at the top of this window.")
 		elseif filter.move then
 			tbl.empty:SetText("Nothing " .. MOVE_NAMES[filter.move] .. " here. This needs at least " .. X.S().minSamples ..
 				" days of scans per item (one full scan a day is enough) and a fresh price.")

@@ -1,6 +1,7 @@
 -- Crafting history: what crafting an item cost on each past day, from the day prices of its reagents, and what it
 -- sold for. The same rules as the crafting cost now (Craft.lua), with each day's prices instead of today's:
---   each reagent at the cheapest of: a vendor (vendor prices do not change), its auction house price that day, or
+--   each reagent at the cheapest of: a vendor (vendor prices do not change; one with only a few in stock counts
+--   only on days without an auction house price), its auction house price that day, or
 --   crafting it that day (3 levels deep, never in a circle, never crafts with a waiting time - X.CRAFT_COOLDOWNS);
 --   a day where a reagent has no price gives no cost (it would look too cheap).
 -- The price of a day = that day's market value (else its lowest price), from the day points of the price history
@@ -32,7 +33,9 @@ local function dayMap(it)
 	local typical = st and st.typical
 	for _, p in ipairs(X.UnpackPoints(it.d)) do
 		local v = p[3] or p[2]
-		if v and v > 0 and not X.CrazyPrice(v, typical) then map[p[1]] = v end
+		-- (a price that really moved: the days before it are measured against the price of then, X.Stats)
+		local then_ = st and st.since and p[1] < st.since and st.before or typical
+		if v and v > 0 and not X.CrazyPrice(v, then_) then map[p[1]] = v end
 	end
 	maps[it] = {d = it.d, map = map}
 	return map
@@ -73,11 +76,11 @@ local function reagentCostOn(id, day, depth, visiting)
 	local hit = perDay[id]
 	if hit then return hit[1], hit[2], hit[3] end
 	local best, how, via
-	local vb = X.VendorBuy(id)
-	if vb and X.S().vendorBuyFirst then best, how = vb, "vendor" end
+	local vb, info = X.VendorBuy(id)
+	if vb and X.S().vendorBuyFirst and not info.lim then best, how = vb, "vendor" end
 	local ah = X.DayPrice(tostring(id), day)
 	if ah and (not best or ah < best) then best, how = ah, "ah" end
-	if vb and not X.S().vendorBuyFirst and not best then best, how = vb, "vendor" end
+	if vb and not best then best, how = vb, "vendor" end -- (also one with only a few in stock: nothing better is known)
 	if depth < 3 and not visiting[id] then
 		visiting[id] = true
 		for _, rid in ipairs(X.RecipesFor(id)) do

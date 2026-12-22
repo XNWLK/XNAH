@@ -61,13 +61,7 @@ local function count(n)
 	if n == math.floor(n) then return tostring(n) end
 	return string.format("%.1f", n)
 end
--- the price now as a % of the usual price, coloured (green = cheaper than usual)
-local function pctText(p)
-	if not p then return NONE end
-	if p >= 999.5 then return RED .. ">999%|r" end
-	local col = p < 99.5 and GREEN or (p > 100.5 and RED or "|cffffffff")
-	return col .. string.format("%d%%", math.floor(p + 0.5)) .. "|r"
-end
+local pctText = UI.UsualPct -- the price now as a % of the usual price, coloured (UIMarket.lua)
 local function pctOf(key)
 	local it = X.Items()[key]
 	local cur = it and it.cur
@@ -76,6 +70,7 @@ local function pctOf(key)
 	if not usual or usual <= 0 then return nil end
 	return cur.min / usual * 100
 end
+
 
 local refresh -- below
 
@@ -187,11 +182,16 @@ local function buildList(panel)
 			for _, h in ipairs(X.QuickFind(text, 15)) do
 				entries[#entries + 1] = {text = h.text, disabled = h.key == nil, func = function() addItem(panel, h.key) end}
 			end
-			if #entries == 0 then entries[1] = {text = "Nothing found", disabled = true} end
+			if #entries == 0 then
+				entries[1] = {text = "Nothing found" .. (UI.NoFullScan() and " - " .. UI.SCAN_FIRST or ""), disabled = true}
+			end
 			K.Menu(self, entries)
 		end)
 	end)
-	K.Tooltip(add, "Add an item", "Type an item's name and pick it: it goes on your tracked list and is shown on the right.")
+	K.Tooltip(add, "Add an item", function()
+		return "Type an item's name and pick it: it goes on your tracked list and is shown on the right." ..
+			(UI.NoFullScan() and " Do a full scan first: XNAH learns the items and their prices from it." or "")
+	end)
 	panel.add = add
 	-- "Showing: <item>" when the item shown is not tracked, else how many are tracked
 	panel.showing = K.Label(panel, "", "GameFontHighlightSmall")
@@ -246,7 +246,8 @@ local function fillList(panel)
 	local rows = {}
 	for i, key in ipairs(X.WatchOrder()) do rows[i] = {key = key} end -- (your order; a column sort is done by the table)
 	LIST_COLUMNS[5][1] = sparkOn() and "7 days" or "" -- (the title goes with the lines when Settings hides them)
-	panel.tbl:SetRows(rows, "Nothing tracked yet.\nType a name in Add an item.")
+	panel.tbl:SetRows(rows, UI.NoFullScan() and "Nothing tracked yet.\nDo a full scan first, then type\na name in Add an item." or
+		"Nothing tracked yet.\nType a name in Add an item.")
 	local key = UI.itemKey
 	if key and not X.Watched(key) then
 		panel.showing:SetText(GREY .. "Showing:|r " .. X.ItemText(key) .. GREY .. "  (not tracked)|r")
@@ -459,8 +460,9 @@ local function buildHeader(panel, a)
 	panel.sub:SetWordWrap(false)
 end
 
--- [[ Buy cheapest now ]] the button, the "how many" box for goods with one price each, a line under it
-local function buyClick(button)
+-- [[ Buy cheapest now ]] the button, the "how many" box for goods with one price each, a line under it. pressedAt = when
+-- the mouse button went down (a press made before a price warning was on screen never answers it: X.BuyJump, Buy.lua)
+local function buyClick(button, pressedAt)
 	local key = UI.itemKey
 	local b = X.buy
 	if button == "RightButton" then
@@ -471,7 +473,7 @@ local function buyClick(button)
 	if b.key ~= key or not b.cheapest then
 		X.BuyStart(key, qtyByKey[key] or 1, nil, "items", "cheapest", true)
 	elseif b.state == "ready" or b.state == "confirm" then
-		X.BuyClick() -- the one restricted call of this press
+		X.BuyClick(pressedAt) -- the one restricted call of this press
 	elseif b.state == "none" or b.state == "closed" or b.state == "idle" then
 		X.BuyResearch()
 	end
@@ -481,13 +483,30 @@ local function buildBuy(panel, a)
 	local buy = K.Button(a, "", 270, 24)
 	buy:SetPoint("TOPRIGHT", 0, 0)
 	buy:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	buy:SetScript("OnClick", function(_, button) buyClick(button) end)
-	K.Tooltip(buy, "Buy cheapest now", "Buys the cheapest listing that is not yours, at exactly the price on the button, " ..
-		"without asking. Gear and other items: one press buys ONE item for the price of one (also from an auction of 7: " ..
-		"press again for the next one). Goods with one price " ..
-		"each (ore, cloth ...): the first press asks the server for the exact price, the second press buys. After each " ..
-		"purchase it looks again, so you can keep pressing. Right-click: stop a purchase that was started.")
+	local downAt
+	buy:HookScript("OnMouseDown", function(_, button) if button == "LeftButton" then downAt = GetTime() end end)
+	buy:SetScript("OnClick", function(_, button)
+		local at = downAt
+		if button == "LeftButton" then downAt = nil end
+		buyClick(button, at)
+	end)
+	K.Tooltip(buy, "Buy cheapest now", function()
+		return "Buys the cheapest listing that is not yours, at exactly the price on the button, " ..
+			"without asking. Gear and other items: one press buys ONE item for the price of one (also from an auction of 7: " ..
+			"press again for the next one). Goods with one price " ..
+			"each (ore, cloth ...): the first press asks the server for the exact price, the second press buys. After each " ..
+			"purchase it looks again, so you can keep pressing. Right-click: stop a purchase that was started." ..
+			(X.S().buyJump ~= false and "\n\nWhen the price jumps to more than one and a half times the last one you bought, " ..
+				"or the usual price, the button turns bright red and needs one extra press. Settings can turn this off." or "")
+	end)
 	panel.buy = buy
+	-- bright red over the button (under its text) while the price jumped
+	local red = buy:CreateTexture(nil, "BORDER")
+	red:SetPoint("TOPLEFT", 3, -3)
+	red:SetPoint("BOTTOMRIGHT", -3, 3)
+	red:SetColorTexture(0.9, 0.05, 0.05, 1)
+	red:Hide()
+	panel.buyRed = red
 	-- Search AH: the item shown, searched in the game's auction house. While the auction house is open (out of combat)
 	-- SearchClick.lua's secure button lies over it and a press runs the game's own Search (also from an item's page in
 	-- the game's window: it goes back to its list). Its own click below runs only when that button is not over it
@@ -554,6 +573,14 @@ local function buyNote(b, key)
 	if b.key ~= key or not b.cheapest then return "" end
 	local s, p = b.state, b.plan
 	local done = (b.bought or 0) > 0 and ("  Bought so far: " .. X.Num(b.bought) .. " for " .. X.MoneyPlain(b.spent) .. ".") or ""
+	local j = X.BuyJump()
+	if j then
+		if j.ok then return "|cffffffffThe next press buys, at the price on the button.|r" end
+		if X.BuyJumpWaiting(j) then return "|cffff6060The price jumped. Check it before you go on.|r" end
+		local than = X.MoneyPlain(math.floor(j.than + 0.5))
+		return "|cffff6060" .. (j.why == "last" and "Your last one: " .. than or j.why == "usual" and "Usual price: " .. than or
+			"A moment ago: " .. than .. " each") .. ". Press twice, slowly, to buy.|r" -- (one line: about 60 letters fit)
+	end
 	if s == "ready" and p then
 		if p.commodity then
 			return "The cheapest " .. X.Num(p.qty) .. ", about " .. X.MoneyPlain(math.floor(p.total / math.max(1, p.qty) + 0.5)) ..
@@ -577,12 +604,14 @@ local function updateBuy(panel)
 	if not key then return end
 	local b = X.buy
 	local mine = b.key == key and b.cheapest
-	local text, on
+	local text, on, red
 	if not X.ahOpen then text, on = "Open the auction house to buy", false
 	elseif not mine then text, on = "Searching ...", false
-	else text, on = X.BuyButton() end
-	panel.buy:SetText(text)
+	else text, on, red = X.BuyButton() end
+	panel.buy:SetText(red and "|cffffffff" .. text .. "|r" or text)
 	panel.buy:SetEnabled(on and true or false)
+	panel.buyRed:SetShown(red and true or false)
+	if red and panel.buy:IsVisible() then X.BuyJumpShown() end
 	local live = X.live[key]
 	local commodity = X.ahOpen and ((mine and b.plan and b.plan.commodity) or (live and live.commodity)) and true or false
 	panel.qty:SetShown(commodity)
@@ -1289,7 +1318,7 @@ end
 -- "120 listed in 14 auctions by 6 sellers, updated 12m ago"
 local function subText(s)
 	local cur = s.cur
-	if not cur then return GREY .. "Not seen on the auction house yet.|r" end
+	if not cur then return GREY .. "Not seen on the auction house yet" .. (UI.NoFullScan() and ": " .. UI.SCAN_FIRST or "") .. ".|r" end
 	local text
 	if (cur.qty or 0) == 0 then
 		text = "None listed"
@@ -1309,6 +1338,20 @@ local function fillLive(panel, key)
 	updateBuy(panel)
 end
 
+-- the text in place of an item: what to do first (no full scan yet), else how to pick one
+local function hintText()
+	if UI.NoFullScan() then
+		return GOLD .. "Three steps to start|r\n\n|cffffffff1.  Open the auction house.\n\n" ..
+			"2.  Press Full scan at the top of this window and wait until it is done.\n\n" ..
+			"3.  Type an item's name in Add an item on the left to track it.|r\n\n" ..
+			"Then click an item to see everything about it here. Scan once a day or more: every scan adds to the price history."
+	end
+	return "Pick an item on the left, type a name in Add an item, or use Find at the top: everything about it shows here.\n\n" ..
+		(X.ClickSearchOn() and "While the auction house is open, a click on a tracked item searches it there and a double-click " ..
+			"opens its page." or "While the auction house is open, a double-click on a tracked item searches it there, and the " ..
+			"next click opens its page.")
+end
+
 refresh = function(panel)
 	fillList(panel)
 	local key = UI.itemKey
@@ -1316,8 +1359,7 @@ refresh = function(panel)
 	panel.ana:SetShown(has)
 	panel.hint:SetShown(not has)
 	if not has then
-		panel.hint:SetText("Pick an item on the left, type a name in Add an item, or use Find at the top: everything about it " ..
-			"shows here. With the auction house open: " .. clickWords():gsub("^%a", string.lower) .. ".")
+		panel.hint:SetText(hintText())
 		return
 	end
 

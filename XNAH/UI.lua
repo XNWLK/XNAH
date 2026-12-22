@@ -1,6 +1,6 @@
 -- The XNAH window: one big window with views (Items, Market, Your gold, Trends; Settings from the gear), chosen
--- with the buttons in its header. It docks beside the game's auction house window when that opens, and /xnah, the
--- minimap button or the key binding open it anywhere. Also here: shared pieces for the views (a sortable table, item
+-- with the buttons in its header. It docks beside the game's auction house window when that opens (setting dockAH;
+-- dragging it away undocks it), and /xnah, the minimap button or the key binding open it anywhere. Also here: shared pieces for the views (a sortable table, item
 -- cells, the right-click item menu, a yes / no question, pages inside a view picked with a row of small buttons).
 -- Each view lives in its own file and registers itself with UI.AddTab; this file is loaded before them.
 local ADDON, X = ...
@@ -18,6 +18,7 @@ UI.FW, UI.FH = FW, FH
 X.Default("uiScale", 1)
 X.Default("sorts", {}) -- each table's sort column, per view ("market:1" = {column, descending})
 X.Default("openWithAH", true) -- the window opens by itself beside the auction house
+X.Default("dockAH", true) -- while the auction house is open the window sticks to its right side (off: its own spot)
 local MIN_SCALE, MAX_SCALE = 0.6, 1.6
 local DOCK_MIN = 0.6 -- docked beside the auction house: never drawn smaller than this
 
@@ -121,6 +122,16 @@ local function itemCount()
 	for _ in pairs(X.Items()) do n = n + 1 end
 	return n
 end
+-- the last full scan that was saved: when (nil: none) and its entry in the list of scans (nil: not noted). A scan the
+-- server refused or that was stopped has no entry, so it never counts as one.
+function UI.LastFullScan()
+	local r = X.Realm()
+	for i = #(r.scans or {}), 1, -1 do
+		local sc = r.scans[i]
+		if sc.kind == "full" then return sc.t or r.lastFull, sc end
+	end
+	return r.lastFull, nil
+end
 -- "Full scan 12m ago, 12,345 items" or what the scan is doing now
 function UI.ScanStatus()
 	local s = X.scan
@@ -131,28 +142,51 @@ function UI.ScanStatus()
 	end
 	-- the last full scan's own numbers when it noted them ("213k auctions, 18,550 items": a full scan reads every
 	-- auction, many of the same item), else the items XNAH knows
-	local r, last = X.Realm(), nil
-	for i = #(r.scans or {}), 1, -1 do
-		if r.scans[i].kind == "full" then last = r.scans[i] break end
-	end
+	local when, last = UI.LastFullScan()
 	if last and last.auctions and last.items then
 		local a = last.auctions
 		local at = a >= 100000 and (math.floor(a / 1000 + 0.5) .. "k") or X.Num(a)
-		return "|cff999999Full scan " .. X.Ago(r.lastFull) .. ", " .. at .. " auctions, " .. X.Num(last.items) .. " items|r"
+		return "|cff999999Full scan " .. X.Ago(when) .. ", " .. at .. " auctions, " .. X.Num(last.items) .. " items|r"
 	end
-	return "|cff999999Full scan " .. X.Ago(r.lastFull) .. ", " .. X.Num(itemCount()) .. " items|r"
+	return "|cff999999Full scan " .. X.Ago(when) .. ", " .. X.Num(itemCount()) .. " items|r"
+end
+local function updateScanButtons()
+	frame.full:SetText(fullScanText())
+	frame.full:SetEnabled(X.ahOpen == true and X.FullScanReady())
+	frame.tracked:SetEnabled(X.ahOpen == true and X.scan.state == "idle")
+	-- the countdown on the Full scan button moves every second (only while there is one to show; also after the
+	-- auction house closed)
+	frame.ticker:SetShown(X.FullScanLeft() > 0)
 end
 local function updateHeader()
 	if not frame or not frame:IsShown() then return end
-	local idle = X.scan.state == "idle"
 	frame.status:SetText(UI.ScanStatus())
-	frame.full:SetText(fullScanText())
-	frame.full:SetEnabled(X.ahOpen == true and X.FullScanReady())
-	frame.tracked:SetEnabled(X.ahOpen == true and idle)
-	-- the countdown on the Full scan button moves every second (only while there is one to show)
-	frame.ticker:SetShown(X.ahOpen == true and X.FullScanLeft() > 0)
+	updateScanButtons()
 end
 UI.UpdateHeader = updateHeader
+-- the scan line ("Full scan 12m ago") goes on while the window is shown and nothing else happens
+UI.HEADER_EVERY = 30
+local headerToken
+local function headerLater()
+	local token = {}
+	headerToken = token
+	X.After(UI.HEADER_EVERY, function()
+		if headerToken ~= token then return end -- (opened again: a newer wait)
+		headerToken = nil
+		if not frame or not frame:IsShown() then return end
+		updateHeader()
+		headerLater()
+	end)
+end
+-- the hovers of the two scan buttons: why they are off now, then what they do
+local function scanTip(text, full)
+	return function()
+		if not X.ahOpen then return "Open the auction house first.\n" .. text end
+		if X.scan.state ~= "idle" then return "A scan is running.\n" .. text end
+		if full and X.FullScanLeft() > 0 then return "The next one is possible in " .. X.Clock(X.FullScanLeft()) .. ".\n" .. text end
+		return text
+	end
+end
 
 function UI.Refresh(now)
 	if not frame or not frame:IsShown() then return end
@@ -167,7 +201,7 @@ function UI.Refresh(now)
 	if now then run() else X.Debounce("ui", 0.2, run) end
 end
 for _, e in ipairs({"XNAH_PRICES", "XNAH_SCAN", "XNAH_RECIPES", "XNAH_WATCH", "XNAH_AH", "XNAH_ANALYSIS", "XNAH_LEDGER",
-	"XNAH_INVENTORY", "XNAH_IGNORE"}) do
+	"XNAH_INVENTORY"}) do
 	X.On(e, function() UI.Refresh() end)
 end
 -- the scan status follows every step of a scan (the views wait until the scan is quiet)
@@ -180,6 +214,22 @@ local function ahWindow()
 	if type(f) == "table" and f.IsShown and X.Try(f.IsShown, f) then return f end
 	return nil
 end
+-- the scale at which the window fills the room right of the auction house window (nil: not known)
+local function roomScale(ah)
+	local ui = UIParent
+	local ues = X.Try(ui.GetEffectiveScale, ui) or 1
+	local aes = X.Try(ah.GetEffectiveScale, ah) or ues
+	local screenR, ahR = X.Try(ui.GetRight, ui), X.Try(ah.GetRight, ah)
+	if type(screenR) == "number" and type(ahR) == "number" and ues > 0 then
+		return (screenR * ues - ahR * aes - 4 * aes) / (FW * ues)
+	end
+	return nil
+end
+-- there is room for it beside the auction house, at its smallest (a large UI scale leaves too little)
+function UI.DockFits(ah)
+	local fitW = roomScale(ah)
+	return fitW == nil or fitW >= DOCK_MIN
+end
 -- the scale at which the window fits right of the auction house window (and below its top): the size you picked, made
 -- smaller when there is not room enough, never under DOCK_MIN
 function UI.DockScale(ah)
@@ -187,24 +237,27 @@ function UI.DockScale(ah)
 	local ui = UIParent
 	local ues = X.Try(ui.GetEffectiveScale, ui) or 1
 	local aes = X.Try(ah.GetEffectiveScale, ah) or ues
-	local screenR, screenB = X.Try(ui.GetRight, ui), X.Try(ui.GetBottom, ui) or 0
-	local ahR, ahT = X.Try(ah.GetRight, ah), X.Try(ah.GetTop, ah)
-	if type(screenR) == "number" and type(ahR) == "number" and ues > 0 then
-		local fitW = (screenR * ues - ahR * aes - 4 * aes) / (FW * ues)
-		if fitW > 0 then want = math.min(want, fitW) end
-	end
+	local screenB, ahT = X.Try(ui.GetBottom, ui) or 0, X.Try(ah.GetTop, ah)
+	local fitW = roomScale(ah)
+	if fitW and fitW > 0 then want = math.min(want, fitW) end
 	if type(ahT) == "number" and ues > 0 then
 		local fitH = (ahT * aes - screenB * ues) / (FH * ues)
 		if fitH > 0 then want = math.min(want, fitH) end
 	end
 	return math.max(DOCK_MIN, want)
 end
--- beside the auction house window when it is open, else on its own saved spot (where it can be moved)
+-- beside the auction house window when it is open (setting dockAH, and there is room), else on its own saved spot. No
+-- room there and no spot of its own yet: small, at the right edge of the screen, until you move or resize it
 function UI.Place()
 	if not frame then return end
-	local ah = X.ahOpen and ahWindow()
+	local ah = X.S().dockAH ~= false and X.ahOpen and ahWindow() or nil
+	local fits = ah and UI.DockFits(ah)
 	frame:ClearAllPoints()
-	if ah then
+	if ah and not fits and not (X.S().window and X.S().window[1]) then
+		docked = false
+		frame:SetScale(DOCK_MIN)
+		frame:SetPoint("RIGHT", UIParent, "RIGHT", -4, 0)
+	elseif ah and fits then
 		docked = true
 		frame:SetScale(UI.DockScale(ah))
 		frame:SetPoint("TOPLEFT", ah, "TOPRIGHT", 2, 0)
@@ -216,6 +269,18 @@ function UI.Place()
 	end
 end
 function UI.Docked() return docked end
+-- the setting dockAH (the tick box in Settings; dragging the docked window switches it off). Off while docked: the window
+-- stays where it is, at the size it has there, and that becomes its own spot
+function UI.SetDock(on)
+	X.S().dockAH = on and true or false
+	if not frame then return end
+	if on then
+		if frame:IsShown() then UI.Place() end
+	elseif docked then
+		docked = false
+		UI.SetScale(frame:GetScale())
+	end
+end
 function UI.OpenedByAH() return byAH end
 
 local build
@@ -289,12 +354,12 @@ local function buildHeader()
 	end
 	frame.tracked = K.Button(frame, "Scan tracked", 96, 22, function() X.ScanItems() updateHeader() end)
 	frame.tracked:SetPoint("RIGHT", anchor, "LEFT", -10, 0)
-	K.Tooltip(frame.tracked, "Scan tracked items", "Searches every item on your tracked list one by one, any time the " ..
-		"auction house is open.")
+	K.Tooltip(frame.tracked, "Scan tracked items", scanTip("Searches every item on your tracked list one by one, any time the " ..
+		"auction house is open."))
 	frame.full = K.Button(frame, "Full scan", 100, 22, function() X.FullScan() updateHeader() end)
 	frame.full:SetPoint("RIGHT", frame.tracked, "LEFT", -4, 0)
-	K.Tooltip(frame.full, "Full scan", "Reads every auction at once (the auction house must be open). The server allows " ..
-		"one about every 15 minutes.")
+	K.Tooltip(frame.full, "Full scan", scanTip("Reads every auction at once (the auction house must be open). The server allows " ..
+		"one about every 15 minutes.", true))
 	-- the scan line between the view buttons and the scan buttons
 	frame.status = K.Label(frame, "", "GameFontHighlightSmall")
 	frame.status:SetPoint("LEFT", last or frame.title, "RIGHT", 12, 0)
@@ -307,7 +372,7 @@ local function buildHeader()
 		acc = acc + elapsed
 		if acc >= 1 then
 			acc = 0
-			updateHeader()
+			updateScanButtons()
 		end
 	end)
 	ticker:Hide()
@@ -354,11 +419,21 @@ build = function()
 	frame:SetMovable(true)
 	frame:SetClampedToScreen(true)
 	frame:RegisterForDrag("LeftButton")
-	-- moved by dragging only when it is not docked beside the auction house
-	frame:SetScript("OnDragStart", function(self) if not docked then self:StartMoving() end end)
+	-- moved by dragging; docked beside the auction house, dragging it away undocks it (for good: the setting dockAH)
+	frame:SetScript("OnDragStart", function(self)
+		if docked then
+			UI.SetDock(false)
+			X.Print("the window stays where you put it now, also at the auction house. To dock it again: Settings, " ..
+				"\"Dock beside the auction house\".")
+			UI.Refresh()
+		end
+		self:StartMoving()
+	end)
 	frame:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
 		if docked then return end
+		-- (drawn smaller than the size picked, as there was no room beside the auction house: that is its size now)
+		if math.abs(self:GetScale() - UI.ClampScale(X.S().uiScale)) > 0.005 then UI.SetScale(self:GetScale()) return end
 		local p, _, rp, x, y = self:GetPoint()
 		X.S().window = {p, rp, x, y}
 	end)
@@ -375,6 +450,7 @@ build = function()
 		freeToken = nil
 		UI.Place()
 		UI.Refresh(true)
+		headerLater()
 	end)
 	buildHeader()
 	buildGrip()
@@ -563,7 +639,7 @@ function UI.ShowInAuctionHouse(key)
 	if not ok then X.OnError(res) return false end
 	return res and true or false
 end
--- right-click menu on an item row: show it, track / stop tracking, search on the auction house, never suggest
+-- right-click menu on an item row: show it, track / stop tracking, its ingredients, search on the auction house
 function UI.ItemMenu(anchor, key)
 	local items = {
 		{text = X.ItemText(key), isTitle = true},
@@ -581,14 +657,6 @@ function UI.ItemMenu(anchor, key)
 			else
 				X.ScanItems({key}, "one item")
 			end
-		end}
-	end
-	if X.Ignored(key) then
-		items[#items + 1] = {text = "Suggest buying it again", func = function() X.SetIgnored(key, false) end}
-	else
-		items[#items + 1] = {text = "Never suggest buying this", func = function()
-			X.SetIgnored(key, true)
-			X.Print(X.ItemText(key) .. " will not be suggested as a buy again (right-click it: Suggest buying it again).")
 		end}
 	end
 	local tbl = UI.menuTable
@@ -793,6 +861,7 @@ function X.Confirm(text, onYes)
 		_G.XNAHConfirm = confirm
 	end
 	confirm.text:SetText(text)
+	confirm:SetHeight(math.max(96, (confirm.text:GetStringHeight() or 0) + 62)) -- (a long question: a higher box)
 	confirm.yes:SetScript("OnClick", function() confirm:Hide() onYes() end)
 	confirm:Show()
 end

@@ -3,13 +3,15 @@
 --   an entry = {t (when it happened), key (item key, nil when the item is not known yet), name, count, money (the whole
 --     sale or purchase price), cut (what the auction house kept), deposit, who (buyer or seller), char (your character),
 --     pending = true (sold, the money is not in the mailbox yet), lost (expired / cancelled only: the deposit you lost on
---     those units, copper; only when XNAH noted the deposit of the posting they came from)}
+--     those units, copper; only when XNAH noted the deposit of the posting they came from), own = true (sales and buys:
+--     surely a mail of its own, though an equal one came within 5 seconds: markOwn)}
 -- Sold auctions bring an invoice ("seller"); a sale whose money is still on its way first brings a "sale pending" one
 -- ("seller_temp_invoice") - recorded once, and the real one an hour later only finishes it. Won auctions bring a
 -- "buyer" invoice. Expired and cancelled auctions bring no invoice: their subject tells.
 -- A mail is never counted twice: each one gets a fingerprint (kind, item, player, money, count, arrival time to 10
 -- minutes; the arrival is worked out from the days the mail has left, 30 for auction mails) kept 35 days. The player's
 -- name may come in a moment after the mail: a fingerprint without a name and one with it match each other (matchSeen).
+-- Equal mails are told apart by their time only while XNAH has proof that the game's mail times are steady (matchSeen).
 -- Only the headers and invoices are read (and the name / link / count of the first item of an expired or cancelled
 -- mail, which does not open it): XNAH never takes, returns, deletes or opens a mail.
 --
@@ -800,17 +802,42 @@ local function findSale(L, name, count, money, who, from, to, pending)
 end
 
 -- [[ fingerprints ]] L.seen["kind|item|player|money|count|bucket#n"] = arrival (n = the n-th mail exactly like it in
--- the mailbox: two equal sales at the same moment are two sales). The game may give a mail's player name only a moment
--- after the mail (an invoice read with "" and again with the name was stored twice before). So a mail of this read is
--- one seen before when an unused fingerprint of the same kind, item, money, count and bucket (+- 1) matches - each
--- fingerprint used by one mail per read, in this order: 1. the same player and n; 2. the same player, another n;
--- 3. one of the two without a name. A fingerprint without a name read now WITH one gets the name (from now on the
--- mail is known by it); a mail read without the name keeps using the named fingerprint.
+-- the mailbox: two equal sales at the same moment are two sales). A mail of this read is one seen before when a stored
+-- fingerprint of the same kind, item, money, count and bucket (+- 1) is free for it: each fingerprint belongs to one
+-- mail per read. The game may give a mail's player name only a moment after the mail (before v0.22.0 an invoice read
+-- with "" and again with the name was stored twice), so a blank name fits every name, either way; the same name and
+-- the nearest time are taken first. As many mails as possible get a fingerprint (a mail gives its own up when it can
+-- take another one and that lets one more mail in): only a mail with none left for it is new. A fingerprint without a
+-- name read now WITH one gets the name, and so does its entry.
+-- Three things tell that a stored fingerprint is NOT this mail, though it looks the same (equal purchases, each
+-- collected before the next came, were counted once before). Each is used only when it is certain; else the mail
+-- counts as seen before (a mail too few is better than money counted twice):
+--   1. its time: the mail came more than NEAR seconds after the fingerprint's mail, and it came since XNAH last looked
+--      into this mailbox (or it would have been there then). Only while the times are known to be steady (below).
+--   2. the fingerprint belongs to a mail of another of your characters (the entry says whose; both known by their ID).
+--   3. a mailbox shows at most 50 mails: a mail that was hidden all along is not one of those shown before (deep, below)
+--
+-- [[ are the mail times steady? ]] A mail's arrival is worked out from the days it has left. Nobody says the game
+-- counts those down exactly, so XNAH measures it (X.db.mailRead, this account): whenever a mail that waits in the mailbox is
+-- read again - only one of its kind there, so it is surely the same one - its arrival must be the same within STEADY
+-- seconds. near = visits where it was, GAP_NEAR seconds or more later; far = visits where it was, GAP_FAR seconds or more
+-- after the visit before. The times count as steady after NEED_NEAR and NEED_FAR such visits. One clear drift (a mail that
+-- never left the mailbox, or several mails at once and more of them than steady ones) starts the count over, needs
+-- more visits from then on, and until then the wide rule looks one bucket further. (A single mail that is off after a
+-- while may simply be another, equal mail: it proves nothing either way.)
+--   X.db.mailRead = {near, far, bad (visits with a drift), max (the largest drift seen, seconds), at (last read),
+--     chars = {[character ID] = {name, was = {[older name] = true}, at, ref (the read before, at least 5 s older),
+--       u, k, ut, tk (only while mails are hidden, below)}}}
+local NEAR = 30
+local STEADY = 10
+local GAP_NEAR, GAP_FAR = 45, 900
+local NEED_NEAR, NEED_FAR = 3, 4
+local REF_SLACK = 75 -- (the game asks its server for the mails at most once a minute: a read may show an older list)
 local FINGERPRINT = "^([^|]+)|(.*)|([^|]*)|([^|]*)|([^|]*)|(%-?%d+)#(%d+)$"
 local function seenIndex(L)
 	local idx = {}
-	for fp in pairs(L.seen) do
-		local kind, name, who, money, count, b, nth = fp:match(FINGERPRINT)
+	for fp, t in pairs(L.seen) do
+		local kind, name, who, money, count, b = fp:match(FINGERPRINT)
 		if kind then
 			local g = kind .. "|" .. name .. "|" .. money .. "|" .. count .. "|" .. b
 			local list = idx[g]
@@ -818,50 +845,299 @@ local function seenIndex(L)
 				list = {}
 				idx[g] = list
 			end
-			list[#list + 1] = {fp = fp, who = who, nth = tonumber(nth)}
+			list[#list + 1] = {fp = fp, who = who, t = t, b = b}
 		end
 	end
 	return idx
 end
--- a fingerprint for mail m that no other mail has
-local function freeFingerprint(L, m)
-	local j = m.nth
-	while L.seen[m.base .. "|" .. m.b .. "#" .. j] do j = j + 1 end
-	return m.base .. "|" .. m.b .. "#" .. j
-end
-local function matchSeen(L, mails)
-	if #mails == 0 then return end
-	local idx = seenIndex(L)
-	local used = {}
-	local function find(m, step)
-		for d = -1, 1 do
-			for _, s in ipairs(idx[m.g .. "|" .. (m.b + d)] or {}) do
-				if not used[s.fp] and ((step == 1 and s.who == m.whoS and s.nth == m.nth) or (step == 2 and s.who == m.whoS)
-					or (step == 3 and (s.who == "") ~= (m.whoS == ""))) then
-					return s
-				end
-			end
+-- the stored fingerprints that look like mail m, at most `span` buckets away (1)
+local function alike(idx, m, span)
+	local out = {}
+	span = span or 1
+	for d = -span, span do
+		for _, s in ipairs(idx[m.g .. "|" .. (m.b + d)] or {}) do
+			if s.who == m.whoS or s.who == "" or m.whoS == "" then out[#out + 1] = s end
 		end
-		return nil
 	end
-	for step = 1, 3 do
-		for _, m in ipairs(mails) do
-			if not m.seen then
-				local s = find(m, step)
-				if s then
-					used[s.fp] = true
-					m.seen = true
-					if step == 3 and s.who == "" then
-						local t = L.seen[s.fp]
-						L.seen[s.fp] = nil
-						L.seen[freeFingerprint(L, m)] = t
-					end
-				end
+	return out
+end
+-- a fingerprint for mail m that no other mail has (bucket: another one than the mail's own)
+local function freeFingerprint(L, m, bucket)
+	local head, j = m.base .. "|" .. (bucket or m.b) .. "#", m.nth
+	while L.seen[head .. j] do j = j + 1 end
+	return head .. j
+end
+local KIND_LIST = {sale = "sales", pend = "sales", buy = "buys", expired = "expired", cancelled = "cancelled"}
+-- The cleanup of doubled entries (X.LedgerDupes, WorthRules.lua) takes two equal entries, one with the player's name and
+-- one without, at most 5 seconds apart, for one mail that an old version stored twice. Two real mails can look like that
+-- too (one was taken before its name came): such an entry gets own = true, "a mail of its own".
+local TWIN_SECS = 5
+local function markOwn(list, e)
+	for i = #list, 1, -1 do
+		local o = list[i]
+		if o ~= e and o.name == e.name and o.char == e.char and o.count == e.count and o.money == e.money
+			and noName(o.who) ~= noName(e.who) and math.abs((o.t or 0) - (e.t or 0)) <= TWIN_SECS then
+			e.own = true
+			return
+		end
+	end
+end
+-- the entry of a mail read without its player's name gets the name too
+local function nameEntry(L, m, t)
+	local list = L[KIND_LIST[m.kind] or ""] or {}
+	for i = #list, 1, -1 do
+		local e = list[i]
+		if e.t == t and e.name == m.name and e.money == m.money and noName(e.who) then
+			e.who = m.who
+			markOwn(list, e)
+			return
+		end
+	end
+end
+-- opt (all optional) = {idx, span (buckets), steady, ref (rule 1), known = {[fp] = true} (rule 3, for mails with m.deep),
+--   notMine(m, s) (rule 2)}
+-- marks the mails seen before (m.seen, m.fp); returns nothing
+local function matchSeen(L, mails, opt)
+	if #mails == 0 then return end
+	opt = opt or {}
+	local idx = opt.idx or seenIndex(L)
+	local order, owner = {}, {}
+	for i, m in ipairs(mails) do
+		local cand = {}
+		for _, s in ipairs(alike(idx, m, opt.span)) do
+			local another = (opt.steady and opt.ref and m.arrival - s.t > NEAR and m.arrival >= opt.ref - REF_SLACK)
+				or (m.deep and opt.known and opt.known[s.fp]) or (opt.notMine and opt.notMine(m, s))
+			if not another then cand[#cand + 1] = s end
+		end
+		table.sort(cand, function(a, b)
+			if (a.who == m.whoS) ~= (b.who == m.whoS) then return a.who == m.whoS end
+			local da, db = math.abs(m.arrival - a.t), math.abs(m.arrival - b.t)
+			if da ~= db then return da < db end
+			return a.fp < b.fp
+		end)
+		m.cand, m.same = cand, (cand[1] and cand[1].who == m.whoS) or false
+		m.off = math.huge -- (how far the nearest one is)
+		for _, s in ipairs(cand) do m.off = math.min(m.off, math.abs(m.arrival - s.t)) end
+		order[i] = m
+	end
+	-- a mail once placed stays placed, so when one is left over it is the one that fits worst, and the new fingerprint and
+	-- entry are the new mail's: first the mails with a fingerprint of the same name (a new mail without a name must not
+	-- take the one of an older mail that has one), then the nearest in time; the mails that were hidden come last
+	table.sort(order, function(a, b)
+		if (a.deep or false) ~= (b.deep or false) then return not a.deep end
+		if a.same ~= b.same then return a.same end
+		if a.off ~= b.off then return a.off < b.off end
+		return a.pos < b.pos
+	end)
+	-- a fingerprint for m: a free one, or one whose mail can take another
+	local function place(m, tried)
+		for _, s in ipairs(m.cand) do
+			if not owner[s] then owner[s], m.got = m, s return true end
+		end
+		for _, s in ipairs(m.cand) do
+			if not tried[s] then
+				tried[s] = true
+				if place(owner[s], tried) then owner[s], m.got = m, s return true end
 			end
 		end
+		return false
+	end
+	for _, m in ipairs(order) do m.seen = place(m, {}) or nil end
+	for _, m in ipairs(order) do
+		local s = m.seen and m.got
+		if s then
+			m.fp = s.fp
+			if s.who == "" and m.whoS ~= "" then
+				L.seen[s.fp] = nil
+				-- (it keeps its bucket: an equal mail may have named it, and its own mail must still find it)
+				m.fp = freeFingerprint(L, m, s.b)
+				L.seen[m.fp] = s.t
+				nameEntry(L, m, s.t)
+			end
+		end
+		m.cand, m.got, m.off, m.same = nil, nil, nil, nil
 	end
 end
 X.LedgerMatchSeen = matchSeen -- (tests)
+
+-- this mailbox visit: last = when a mailbox was read before it, first = {[group] = {a = arrival, t = read at}} (the
+-- mails that are the only one of their kind), near / far / drift = already noted, deep = {t, n} (below)
+local visit = {first = {}}
+local function mailState()
+	local R = X.db.mailRead
+	if type(R) ~= "table" then
+		R = {}
+		X.db.mailRead = R
+	end
+	R.near, R.far, R.bad, R.chars = R.near or 0, R.far or 0, R.bad or 0, R.chars or {}
+	return R
+end
+-- this character's part of it; known by the character's ID (a renamed character keeps it)
+local function charState(R, char)
+	local guid = UnitGUID and X.Plain(X.Try(UnitGUID, "player"))
+	if type(guid) ~= "string" or guid == "" then guid = nil end
+	local id = guid or ("name:" .. char)
+	local C = R.chars[id]
+	if not C then
+		C = {name = char}
+		R.chars[id] = C
+	elseif C.name ~= char then
+		C.was = C.was or {}
+		if C.name then C.was[C.name] = true end
+		C.name = char
+	end
+	return C, guid ~= nil
+end
+local function steady(R)
+	local f = 1 + math.min(R.bad, 9)
+	return not visit.drift and R.near >= NEED_NEAR * f and R.far >= NEED_FAR * f
+end
+-- rule 2: a function (mail, fingerprint) -> true when the fingerprint's mail went to another character
+local function othersMail(L, R, C, sureID)
+	if not sureID then return nil end
+	local others, any = {}, false
+	for id, c in pairs(R.chars) do
+		if c ~= C and c.name and not id:find("^name:") then others[c.name] = true any = true end
+	end
+	others[C.name or "?"], others["?"] = nil, nil
+	for old in pairs(C.was or {}) do others[old] = nil end
+	if not (any and next(others)) then return nil end
+	local byTime
+	return function(m, s)
+		if not byTime then
+			byTime = {}
+			for _, list in ipairs(LISTS) do
+				for _, e in ipairs(L[list]) do
+					local k = list .. "|" .. tostring(e.t) .. "|" .. tostring(e.name) .. "|" .. tostring(e.money or 0)
+					if byTime[k] == nil then byTime[k] = true end
+					if not others[e.char or "?"] then byTime[k] = false end -- (this character's, or not known whose)
+				end
+			end
+		end
+		return byTime[KIND_LIST[m.kind] .. "|" .. tostring(s.t) .. "|" .. m.name .. "|" .. tostring(m.money or 0)] == true
+	end
+end
+-- are the times steady? (the top of this part) looks at the mails that are the only one of their kind
+local function measure(R, idx, mails, now, notMine)
+	local count, only = {}, {}
+	for _, m in ipairs(mails) do
+		count[m.g] = (count[m.g] or 0) + 1
+		only[m.g] = m
+	end
+	for g in pairs(visit.first) do if count[g] ~= 1 then visit.first[g] = nil end end
+	local good, off, sure, near, far, most = 0, 0, false, false, false, 0
+	local function look(shift, gap, need, certain)
+		if shift <= STEADY then
+			good = good + 1
+			if shift > (R.max or 0) then R.max = shift end
+			return gap >= need
+		end
+		off = off + 1
+		most = math.max(most, shift)
+		if certain then sure = true end
+		return false
+	end
+	for g, m in pairs(only) do
+		if count[g] == 1 then
+			local f = visit.first[g]
+			if f then -- it never left the mailbox since
+				if look(math.abs(m.arrival - f.a), now - f.t, GAP_NEAR, true) then near = true end
+			else
+				visit.first[g] = {a = m.arrival, t = now}
+				local list = alike(idx, m)
+				if #list == 1 and visit.last and not (notMine and notMine(m, list[1])) then
+					if look(math.abs(m.arrival - list[1].t), now - visit.last, GAP_FAR, false) then far = true end
+				end
+			end
+		end
+	end
+	if sure or (off >= 2 and off > good) then
+		if not visit.drift then
+			R.near, R.far, R.bad = 0, 0, R.bad + 1
+			visit.drift = true
+		end
+		R.max = math.max(R.max or 0, most)
+		X.Debug("ledger: mail times moved by " .. most .. " seconds: equal mails close together count once")
+	elseif good >= off and not visit.drift then
+		if near and not visit.near then R.near, visit.near = R.near + 1, true end
+		if far and not visit.far then R.far, visit.far = R.far + 1, true end
+	end
+end
+-- one line for /xnah debug
+function X.LedgerMailTimes()
+	local R = mailState()
+	return "mail times: " .. (steady(R) and "steady, equal mails are told apart by their time" or
+		"not proven steady yet, equal mails within about 20 minutes may count once") .. " (" .. R.near .. " visits near, " ..
+		R.far .. " far, " .. R.bad .. " with a drift, at most " .. (R.max or 0) .. " s)"
+end
+
+-- [[ hidden mails ]] A mailbox shows at most 50 mails, the newest; the rest (hidden = all - shown) come up at the end of
+-- the list as mails are taken. 60 equal sales with 50 shown: the 10 that come up look exactly like the ones taken. So,
+-- only while mails are hidden, this character's state keeps u = how many of the hidden ones were never shown, k = the
+-- fingerprints of all mails shown since, and tk = how often the game said that something was taken from a mail
+-- (MAIL_SUCCESS). When fewer than u are hidden, (u - hidden) mails, but no more than tk, came up at the end of the list
+-- and were never shown before: they cannot be one of k (m.deep, rule 3). Careful, a wrong guess would count money twice:
+--   - they wait until nothing was taken and nothing changed for 2 seconds (the game's two numbers might not change in
+--     the same moment), and a waiting one that is taken itself is let go;
+--   - it starts over when a new mail came since the last read (new mails push shown ones out of sight, while the game
+--     itself takes a "sale pending" mail away when the money comes: the numbers alone would not tell) and after a day.
+local DEEP_WAIT, DEEP_KEEP = 2, DAY
+local readMail
+-- two mails that are the same to XNAH (either may stand for the other without a wrong count)
+local function twins(a, b) return a and b and a.g == b.g and math.abs(a.arrival - b.arrival) <= STEADY end
+-- are the last 2 x k mails of the list all alike (or the whole list)?
+local function allAlike(byPos, n, k)
+	local m = byPos[n]
+	for i = n, math.max(1, n - 2 * k + 1), -1 do if not twins(m, byPos[i]) then return false end end
+	return true
+end
+-- -> are mails waiting for the second check? (they are read as always; k stays as it is)
+local function markDeep(C, mails, n, hidden, now, newest)
+	if C.u and (now - (C.ut or 0) > DEEP_KEEP or newest > (C.ut or 0) - REF_SLACK) then
+		C.u, C.k, C.ut, C.tk = nil, nil, nil, nil
+	end
+	if not C.u or n == 0 then visit.deep = nil return false end
+	local tk = C.tk or 0
+	-- (one that went out of sight without anything taken - it ran out, the game took it back - never comes up)
+	C.u = math.min(C.u, hidden + tk)
+	local up = math.min(n, C.u - hidden)
+	if up <= 0 then visit.deep = nil return false end
+	local w = visit.deep
+	if not w or up < w.n then w = {t = now, n = 0, tk = 0, wait = {}} end
+	local fresh, takes = up - w.n, tk - w.tk
+	local byPos, ordered, before = {}, true, nil
+	for _, m in ipairs(mails) do
+		byPos[m.pos] = m
+		if before and m.arrival > before.arrival + STEADY then ordered = false end
+		before = m
+	end
+	-- the ones that waited already sit right before the ones that came up now; one that is not there was taken
+	local wait, i = {}, n - fresh
+	for j = #w.wait, 1, -1 do
+		while i > 0 and not byPos[i] do i = i - 1 end
+		if twins(w.wait[j], byPos[i]) then
+			table.insert(wait, 1, byPos[i])
+			i = i - 1
+		end
+	end
+	-- the ones that came up now are the last of the list; after several takes one of them may be gone again, and the
+	-- count would reach a mail that was shown before: then only when the end of the list is all alike
+	if fresh > 0 and (takes <= 1 or allAlike(byPos, n, fresh)) then
+		for p = n - fresh + 1, n do wait[#wait + 1] = byPos[p] end -- (nil: not an auction mail)
+	end
+	if fresh > 0 or takes > 0 then w.t = now end
+	if now - w.t < DEEP_WAIT then
+		w.n, w.tk, w.wait = up, tk, wait
+		visit.deep = w
+		X.Debounce("xnah-ledger-deep", DEEP_WAIT + 0.5, function() readMail() end)
+		return true
+	end
+	visit.deep = nil
+	-- (a list that is not newest first is not what XNAH thinks it is: then nothing is known)
+	if ordered then for _, m in ipairs(wait) do m.deep = true end end
+	C.u, C.tk = C.u - up, 0
+	return false
+end
 
 -- [[ "Since you were last here" ]] what the mailbox brought that XNAH had not seen before: added up while the mails are
 -- read, then told in one chat line a moment later (nothing when nothing is new). This session only: a mail is new
@@ -900,16 +1176,19 @@ local function addNews(kind, e)
 	X.Debounce("xnah-away-mail", 1.5, tellNews)
 end
 
-local function readMail()
+function readMail()
 	if not (GetInboxNumItems and GetInboxHeaderInfo) then return end
-	local n = X.Try(GetInboxNumItems) or 0
+	local n, all = X.Try(GetInboxNumItems)
+	n = X.Plain(n) or 0
 	local L = ledger()
 	local now = X.Now()
 	local char = X.CharKey and X.CharKey() or "?"
 	local occurrences, added, fresh, mails = {}, 0, {}, {}
+	local newest = 0 -- (when the newest mail of any kind came)
 	byName = nil
 	for i = 1, n do
 		local _, _, _, subject, _, _, daysLeft = X.Try(GetInboxHeaderInfo, i)
+		newest = math.max(newest, now - (MAIL_DAYS - (tonumber(X.Plain(daysLeft)) or MAIL_DAYS)) * DAY)
 		local kind, name, who, money, count, cut, deposit, link, units
 		local itype, iname, iplayer, bid, _, ideposit, consignment, _, _, _, icount
 		if GetInboxInvoiceInfo then
@@ -955,17 +1234,36 @@ local function readMail()
 			occurrences[base .. "|" .. b] = nth
 			mails[#mails + 1] = {kind = kind, name = name, who = who, whoS = whoS, money = money, count = count, units = units,
 				cut = cut, deposit = deposit, link = link, arrival = arrival, b = b, base = base, nth = nth,
-				g = kind .. "|" .. name .. "|" .. tostring(money or 0) .. "|" .. count}
+				g = kind .. "|" .. name .. "|" .. tostring(money or 0) .. "|" .. count, pos = i}
 		end
 	end
 	-- which of them were read before (the fingerprints, above)
-	matchSeen(L, mails)
+	local R = mailState()
+	local C, sureID = charState(R, char)
+	-- (nothing at all in a mailbox that is not open: the game may just have let go of its list)
+	local valid = n > 0 or visit.open
+	local hidden = math.max(0, (tonumber(X.Plain(all)) or n) - n)
+	local waiting = false
+	if valid then
+		-- when it was read before: at least 5 seconds ago (the first read of a visit may still show an old list)
+		if not C.at or now - C.at >= 5 then C.ref, C.at = C.at, now end
+		waiting = markDeep(C, mails, n, hidden, now, newest)
+		visit.C = C
+	end
+	if #mails > 0 then
+		local idx, notMine = seenIndex(L), othersMail(L, R, C, sureID)
+		measure(R, idx, mails, now, notMine)
+		-- (times that were seen to move: one bucket more, so that no mail loses its fingerprint)
+		matchSeen(L, mails, {idx = idx, span = (R.bad > 0 and not steady(R)) and 2 or 1, steady = steady(R),
+			ref = C.ref, known = C.k, notMine = notMine})
+	end
 	for _, m in ipairs(mails) do
 		if not m.seen then
 			local kind, name, who, money, count, units, cut, deposit, arrival = m.kind, m.name, m.who, m.money, m.count, m.units,
 				m.cut, m.deposit, m.arrival
 			do
-				L.seen[freeFingerprint(L, m)] = arrival
+				m.fp = freeFingerprint(L, m)
+				L.seen[m.fp] = arrival
 				local key = keyFor(m.link, name)
 				local e = {t = arrival, key = key, name = name, count = units or count, money = money, who = who, char = char}
 				if kind == "sale" then
@@ -973,8 +1271,13 @@ local function readMail()
 					local p = findSale(L, name, count, money, who, arrival - 3 * 3600, arrival + BUCKET * 2, true)
 					if p then
 						p.pending, p.cut, p.deposit = nil, cut, deposit
+						if noName(p.who) and not noName(who) then
+							p.who = who
+							markOwn(L.sales, p)
+						end
 					else
 						e.cut, e.deposit = cut, deposit
+						markOwn(L.sales, e)
 						table.insert(L.sales, e)
 						fresh[#fresh + 1] = {"sale", e}
 						addNews("sale", e)
@@ -984,12 +1287,14 @@ local function readMail()
 					-- the real invoice was read first (both in the mailbox): nothing new
 					if not findSale(L, name, count, money, who, arrival - BUCKET * 2, arrival + 3 * 3600, false) then
 						e.cut, e.deposit, e.pending = cut, deposit, true
+						markOwn(L.sales, e)
 						table.insert(L.sales, e)
 						fresh[#fresh + 1] = {"sale", e}
 						addNews("sale", e)
 						added = added + 1
 					end
 				elseif kind == "buy" then
+					markOwn(L.buys, e)
 					table.insert(L.buys, e)
 					addNews("buy", e)
 					added = added + 1
@@ -1001,6 +1306,16 @@ local function readMail()
 					added = added + 1
 				end
 			end
+		end
+	end
+	if valid then
+		R.at = now
+		if not C.u and hidden > 0 then C.u, C.k, C.tk = hidden, {}, 0 end
+		if C.u then
+			-- (not while mails wait for the second check: equal mails may have swapped fingerprints with them)
+			if not waiting then for _, m in ipairs(mails) do if m.fp then C.k[m.fp] = true end end end
+			C.ut = now
+			if C.u <= 0 then C.u, C.k, C.ut, C.tk = nil, nil, nil, nil end
 		end
 	end
 	-- the new sales, expired and cancelled mails take their units from your postings and from your auctions list (net
@@ -1026,7 +1341,22 @@ local function readMail()
 end
 X.LedgerReadMail = readMail
 
-X.On("MAIL_SHOW", function() X.Debounce("xnah-ledger-mail", 0.5, readMail) end)
+X.On("MAIL_SHOW", function()
+	local R = X.db and mailState()
+	local v = {first = {}, open = true, last = R and R.at}
+	visit = v
+	X.Debounce("xnah-ledger-mail", 0.5, readMail)
+	-- once more after a while when the mailbox is still open: are the mail times steady? (the top of the fingerprints)
+	X.After(GAP_NEAR + 5, function()
+		if visit == v and v.open and not (MailFrame and MailFrame.IsShown and not MailFrame:IsShown()) then readMail() end
+	end)
+end)
+-- something was taken from a mail (or a mail deleted / sent back)
+X.On("MAIL_SUCCESS", function()
+	local C = visit.C
+	if C and C.u then C.tk = (C.tk or 0) + 1 end
+end)
+X.On("MAIL_CLOSED", function() visit.open = nil end)
 X.On("MAIL_INBOX_UPDATE", function() X.Debounce("xnah-ledger-mail", 0.5, readMail) end)
 X.On("XNAH_LOGIN", function()
 	invalidate()

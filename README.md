@@ -11,8 +11,12 @@ button on an item.
 ## What it does
 
 One big window. It opens by itself beside the game's auction house (setting "Open with the auction house") and makes
-itself smaller to fit there; `/xnah`, the minimap button or a key binding open it anywhere. On top: the four views,
-how old the last scan is, **Full scan**, **Scan tracked**, a **Find** box and the Settings gear.
+itself smaller to fit there. Drag it away and it stays where you put it; the tick box "Dock beside the auction house"
+in Settings puts it back. `/xnah`, the minimap button or a key binding open it anywhere. On top: the four views, how old
+the last full scan is, **Full scan**, **Scan tracked**, a **Find** box and the Settings gear.
+
+**First time?** Open the auction house, press **Full scan** at the top of the window, then type an item's name in "Add
+an item" to track it. Everything else fills in as you scan: once a day or more is enough.
 
 - **Items**: your tracked items on the left (add any item, its price, % of its usual price, trend and a small line of
   its last 7 days - green when it went up, red when it went down; sort by it, or hide it in Settings; while the auction
@@ -49,7 +53,10 @@ how old the last scan is, **Full scan**, **Scan tracked**, a **Find** box and th
   - **Buy cheapest now** (above every page): one press buys one of the cheapest that is not yours, with no "are you
     sure" box - the button shows the exact price, so check it before you press. Stackable goods (ore, cloth ...) take
     two presses: the first asks the server for the exact price, the second buys; a "How many" box sets how many. After
-    each buy it searches again, so you can keep pressing.
+    each buy it searches again, so you can keep pressing. **When the price jumps** (more than one and a half times the
+    last one you bought, or the usual price; for stackable goods also when the exact price is clearly higher than the
+    search showed), the button turns red and needs one extra press; quick presses do not get past it. Tick box in
+    Settings: "Buy cheapest now: ask again when the price jumps".
 
   Picking an item in the game's auction house shows it here.
 - **Market**: every item ever seen on your auction house in one sortable list - lowest price, market value, trend,
@@ -86,7 +93,7 @@ Also:
   you look at while using the auction house normally, plus a quick **scan of your tracked items** any time.
 - **Price history** for every item: every scan for 7 days, a summary per day for 60 days, then one per week for a year.
   **Silly prices are left out** (a price far off the item's typical price never makes a normal price look like a
-  bargain). Right-click any item to track it, search it on the auction house, or never have it suggested again.
+  bargain). Right-click any item to track it or search it on the auction house.
   Lists explain a column when you point at its title.
 - **Your notes on the graphs**: right-click any graph over time to add a few words to a day ("patch day", "new raid");
   every graph shows them as a thin line, and pointing at it shows the note. Right-click near a note to change or
@@ -122,13 +129,14 @@ Also:
 | `/xnah perf` | how much memory and time XNAH uses |
 | `/xnah size 120` | window size in % (or drag its bottom right corner) |
 | `/xnah debug` | more messages in chat |
-| `/xnah forget` | delete this realm's price data (asks first) |
+| `/xnah forget` | delete this realm's prices and price history (asks first); your sales, purchases, gold history and notes stay |
+| `/xnah forget all` | delete everything of this realm, also your sales, purchases, gold history and notes (asks first) |
 | `/xnah help` | all commands |
 
 ## Several WoW accounts
 
 Each WoW account keeps its own saved data. To see the characters of all your accounts in Your gold, Characters (and share
-their sales, the newest prices and your graph notes), use the Sync accounts program: `XNAH-Sync-x.y.z.zip` from the
+their sales, the newest prices, the price history and your graph notes), use the Sync accounts program: `XNAH-Sync-x.y.z.zip` from the
 [releases](https://github.com/XNWLK/XNAH/releases).
 
 1. Install Node.js once (the LTS version).

@@ -114,7 +114,7 @@ T.scene("scan: server refuses a full scan within 15 minutes", function()
 	T.ok("first scan", T.fullScan(X))
 	W.advance(60)
 	-- another character (or a reload that lost the time) asks again: XNAH thinks it may, the server stays silent
-	X.Realm().lastFull = nil
+	X.Realm().scanNext = X.Now()
 	T.check("scan asked for", X.FullScan(), true)
 	W.advance(80)
 	T.check("still waiting after 80 s", X.scan.state, "waiting")

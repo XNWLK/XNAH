@@ -420,6 +420,12 @@ function Frame:Enable() self.disabled = false end
 function Frame:Disable() self.disabled = true end
 function Frame:SetEnabled(v) self.disabled = not v end
 function Frame:IsEnabled() return not self.disabled end
+-- (as the game: a button that is switched off gives no OnEnter / OnLeave unless this is on)
+function Frame:SetMotionScriptsWhileDisabled(on) self.motionDisabled = on and true or false end
+function Frame:GetMotionScriptsWhileDisabled() return self.motionDisabled == true end
+function W.hearsMouse(f)
+	return not ((f.kind == "Button" or f.kind == "CheckButton") and f.disabled and not f.motionDisabled)
+end
 function Frame:GetStringWidth() return #(tostring(self.text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) * 6 end
 function Frame:GetUnboundedStringWidth() return self:GetStringWidth() end
 function Frame:GetStringHeight() return 12 end
@@ -1225,12 +1231,12 @@ function W.hover(f, x, y)
 	W.mouseFocus = f
 	W.cursor = {x or 10, y or 10}
 	local s = f.scripts.OnEnter
-	if s then step(s, f, true) end
+	if s and W.hearsMouse(f) then step(s, f, true) end
 end
 function W.unhover(f)
 	if W.mouseFocus == f then W.mouseFocus = nil end
 	local s = f.scripts.OnLeave
-	if s then step(s, f) end
+	if s and W.hearsMouse(f) then step(s, f) end
 end
 -- chat lines (without colours) that contain text
 function W.said(text)

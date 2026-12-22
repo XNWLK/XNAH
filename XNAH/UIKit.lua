@@ -32,6 +32,7 @@ function K.Button(parent, text, w, h, onClick)
 	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
 	b:SetSize(w or 100, h or 22)
 	b:SetText(text or "")
+	b:SetMotionScriptsWhileDisabled(true) -- (its hover also shows while it is switched off: it may say why)
 	if onClick then b:SetScript("OnClick", function(self, button) onClick(self, button) end) end
 	return b
 end
@@ -58,6 +59,7 @@ end
 function K.Check(parent, text, onChange)
 	local c = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
 	c:SetSize(22, 22)
+	c:SetMotionScriptsWhileDisabled(true)
 	c.label = K.Label(c, text)
 	c.label:SetPoint("LEFT", c, "RIGHT", 2, 0)
 	if onChange then c:SetScript("OnClick", function(self) onChange(self:GetChecked() and true or false) end) end
@@ -264,6 +266,7 @@ function K.Menu(anchor, items)
 		catcher:SetScript("OnClick", K.CloseMenu)
 		menu = K.Panel(UIParent, 180, 20, K.colors.bg)
 		menu:SetFrameStrata("FULLSCREEN_DIALOG")
+		menu:SetClampedToScreen(true) -- (opened near the bottom or the right edge: all of it stays on the screen)
 		menu.buttons = {}
 		menu:EnableMouseWheel(true)
 	end

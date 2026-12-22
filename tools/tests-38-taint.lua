@@ -402,7 +402,7 @@ T.scene("taint: a red chat line when the game blocks something and blames XNAH",
 	local said = W.said("C_Bank.PurchaseBankTab()")
 	T.check("one line", #said, 1)
 	T.ok("says which action", said[1] and said[1]:find("blamed XNAH", 1, true) ~= nil, said[1])
-	T.ok("asks for a screenshot", said[1] and said[1]:find("Please send a screenshot to Xn's helper.", 1, true) ~= nil, said[1])
+	T.ok("asks for a report with a screenshot", said[1] and said[1]:find("Please report it, with a screenshot, at https://github.com/XNWLK/XNAH/issues", 1, true) ~= nil, said[1])
 	local raw = W.chat[#W.chat] or ""
 	T.ok("in red", raw:find("|cffff4040", 1, true) ~= nil, raw)
 	W.fire("ADDON_ACTION_FORBIDDEN", "XNAH", "C_Bank.PurchaseBankTab()")

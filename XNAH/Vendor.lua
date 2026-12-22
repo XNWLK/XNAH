@@ -14,11 +14,12 @@ local function readMerchant()
 		-- only plain gold prices (no tokens or other items as payment)
 		if info and id and info.price and info.price > 0 and not info.hasExtendedCost then
 			local per = info.price / math.max(1, info.stackCount or 1)
-			local lim = (info.numAvailable or 0) > 0 or nil -- a number left = limited stock; unlimited is -1 or 0
+			-- a number left = limited stock, 0 = a limited one that is sold out (the game greys it out); unlimited is -1
+			local lim = (info.numAvailable or -1) >= 0 or nil
 			local old = X.db.vbuy[id]
-			-- keep the cheapest unlimited offer; only a new price or stock limit is news (every visit and every
-			-- MERCHANT_UPDATE reads the same prices again: those change nothing and fire nothing)
-			if not old or per <= old.p or (old.lim and not lim) or old.from == npc then
+			-- keep the cheapest unlimited offer (a limited one never replaces it); only a new price or limit is news (every visit and
+			-- every MERCHANT_UPDATE reads the same prices again: those change nothing and fire nothing)
+			if not old or (per <= old.p and (old.lim or not lim)) or (old.lim and not lim) or old.from == npc then
 				if not old or old.p ~= per or (old.lim and true or false) ~= (lim and true or false) then
 					got = got + 1
 					few[tostring(id)] = true
