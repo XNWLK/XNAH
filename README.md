@@ -162,3 +162,15 @@ them): keep both.
 
 [XNRT](https://github.com/XNWLK/XNRT) (raid leading), [XNDR](https://github.com/XNWLK/XNDR) (diminishing returns),
 [XNShards](https://github.com/XNWLK/XNShards) (soul shards), [Xn's Warlock Sim](https://github.com/XNWLK/WarlockSIMAddon).
+
+## License
+
+Copyright (c) 2026 XNWLK. This project is free software under the GNU General Public License, version 3 (GPL-3.0): you may
+use, change and share it, and a version you share must come under the same license, with its source code. The full text
+is in [LICENSE](LICENSE). It comes without any warranty.
+
+The license covers Xn's own work only. Item names, recipes and other game data belong to Blizzard Entertainment and
+other owners and are not covered by it.
+
+This is a fan project, not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft and Warcraft are
+trademarks of Blizzard Entertainment, Inc.
