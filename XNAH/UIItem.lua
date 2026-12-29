@@ -28,7 +28,8 @@ local B3 = AW - B1 - B2 - 16
 local LADDER = 12                 -- price steps shown
 local CRAFT_ROWS = 14
 local SPARK_W, SPARK_H = 28, 12
-local RANGES = {{"7 days", 7 * DAY}, {"30 days", 30 * DAY}, {"90 days", 90 * DAY}, {"1 year", 365 * DAY}}
+local RANGES = {{"7 days", 7 * DAY}, {"30 days", 30 * DAY}, {"90 days", 90 * DAY}, {"1 year", 365 * DAY}, {"1 day", DAY}}
+local RANGE_ORDER = {5, 1, 2, 3, 4} -- the buttons from left to right (the setting keeps the number in RANGES)
 local HOW = {vendor = "vendor", ah = "auction", craft = "crafted"}
 X.Default("itemRange", 2)  -- the graph's range (an index of RANGES)
 X.Default("graphHide", {}) -- names under the graph clicked off: {mkt, low, bars, fair, sales, buys = true}
@@ -736,18 +737,19 @@ end
 
 local function buildGraph(panel, a)
 	panel.ranges = {}
-	for i, r in ipairs(RANGES) do
+	for n, i in ipairs(RANGE_ORDER) do
+		local r = RANGES[i]
 		local b = K.Flat(a, 56, 18)
-		b:SetPoint("TOPLEFT", (i - 1) * 60, RANGE_Y)
+		b:SetPoint("TOPLEFT", (n - 1) * 60, RANGE_Y)
 		b:SetLabel(r[1])
 		b.label:SetJustifyH("CENTER")
 		b:SetScript("OnClick", function() X.S().itemRange = i refresh(panel) end)
 		panel.ranges[i] = b
 	end
-	local note = K.Label(a, GREY .. "Prices of one. Hover for the numbers, right-click to add a note, click a name below to hide it.|r",
+	local note = K.Label(a, GREY .. "Prices of one. Hover for numbers, right-click for a note, click a name below to hide it.|r",
 		"GameFontHighlightSmall", "RIGHT")
 	note:SetPoint("TOPRIGHT", 0, RANGE_Y - 3)
-	note:SetWidth(AW - 260)
+	note:SetWidth(AW - #RANGES * 60 - 20)
 	note:SetWordWrap(false)
 	panel.graph = K.Graph(a, AW, GRAPH_H)
 	panel.graph:SetPoint("TOPLEFT", 0, GRAPH_Y)
@@ -831,12 +833,14 @@ local function fillGraph(panel, key, fairBuy, fairSell)
 	local hide = X.S().graphHide
 	local ri = RANGES[X.S().itemRange] and X.S().itemRange or 2
 	for i, b in ipairs(panel.ranges) do b:SetSelected(i == ri) end
-	local from = X.Now() - RANGES[ri][2]
-	local hist = X.History(key, from)
+	local now = X.Now()
+	local from = now - RANGES[ri][2]
+	local day = RANGES[ri][2] == DAY -- every scan of the last 24 hours, up to now
+	local hist = day and X.HistoryOfDay(key, now) or X.History(key, from)
 	local mkt, low, qty = {}, {}, {}
 	for i, p in ipairs(hist) do
-		mkt[i] = {p[1], p[3]}
-		low[i] = {p[1], p[2]}
+		mkt[i] = {p[1], p[3], edge = p.edge}
+		low[i] = {p[1], p[2], edge = p.edge}
 		qty[i] = {p[1], p[4]}
 	end
 	local series = {}
@@ -848,7 +852,9 @@ local function fillGraph(panel, key, fairBuy, fairSell)
 	if not hide.sales then for _, m in ipairs(sales) do marks[#marks + 1] = m end end
 	if not hide.buys then for _, m in ipairs(buys) do marks[#marks + 1] = m end end
 	local empty
-	if #hist == 0 and #X.History(key, 0) > 0 then empty = "No prices in this time - pick a longer range" end
+	if #hist == 0 and #X.History(key, 0) > 0 then
+		empty = day and "No prices in the last 24 hours - scan, or pick a longer range" or "No prices in this time - pick a longer range"
+	end
 	if #hist == 0 and not empty then empty = "No prices yet - a scan or a search at the auction house brings the first" end
 	if #series == 0 and #marks == 0 and #hist > 0 then empty = "Everything is hidden - click the names under the graph to show them" end
 	local levels = {}
@@ -857,8 +863,10 @@ local function fillGraph(panel, key, fairBuy, fairSell)
 		levels[2] = {v = fairBuy, color = FAIRBUY, label = "Fair to buy"}
 	end
 	-- the usual range behind the lines; the market value's points well outside it get a dot
-	local band = X.UsualBand and X.UsualBand(key, from) or {}
+	-- (the 1 day graph starts in the middle of a day: also the range of the day before)
+	local band = X.UsualBand and X.UsualBand(key, day and from - DAY or from) or {}
 	panel.graph:SetSeries(series, {bars = (not hide.bars) and qty or nil, barsLabel = "Listed", empty = empty, marks = marks,
+		from = day and from or nil, to = day and now or nil, dots = day,
 		levels = levels, band = X.S().usualBand and #band > 0 and {points = band, check = (not hide.mkt) and 1 or nil} or nil})
 	layoutLegend(panel, {sales = nSales, buys = nBuys, inSales = #sales, inBuys = #buys, fair = fairBuy ~= nil and #hist > 0,
 		band = #band > 0 and #hist > 0})

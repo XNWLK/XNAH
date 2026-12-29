@@ -27,6 +27,9 @@
 --       {labels = "percent", legend = true, levels = {{v = 100, color = {0.6, 0.6, 0.6}, label = "start"}}})
 --   Old calls (no legend, no labels) draw exactly as before.
 --
+-- A fixed time (the 1 day graphs, optional): opts.from, opts.to = the time shown, also where it has no prices; opts.dots =
+--   true: a dot at each point. A point with edge = true is only where a line comes in from before: no dot, no mouse-over.
+--
 -- The usual range (optional): opts.band = {points = {{t, lo, hi}, ...} (X.UsualBand), check = index of the series to
 --   compare with it (optional), color = {r, g, b, alpha} (optional), label = "Usual range"} - a soft shaded band behind
 --   the lines; the points of the `check` line well outside it get a small dot (red: dearer, green: cheaper) and the
@@ -188,7 +191,7 @@ local function drawBand(plot, pool, data, pw, ph, xOf, dot)
 	if not s then return end
 	for _, p in ipairs(s.pts) do
 		local v = p[2]
-		local r = v and bandOn(b.byDay, p[1])
+		local r = v and not p.edge and bandOn(b.byDay, p[1])
 		local how = r and outside(r, v)
 		if how then
 			dot(how == "above" and ABOVE or BELOW, 4, xOf(p[1]), s.y(v))
@@ -585,6 +588,8 @@ function K.Graph(parent, w, h)
 			return
 		end
 		g.empty:Hide()
+		-- a fixed time to show (opts.from, opts.to), whatever part of it has prices
+		if opts.from and opts.to then t0, t1 = math.min(t0, opts.from), math.max(t1, opts.to) end
 		if t1 - t0 < 60 then t0, t1 = t0 - 1800, t1 + 1800 end -- one moment in time: an hour around it
 		data.span = t1 - t0
 		local vlo, vhi = padded(lo, hi)
@@ -602,12 +607,19 @@ function K.Graph(parent, w, h)
 		end
 		for _, s in ipairs(data.series) do s.y = s.right and yRight or yOf end
 
-		-- dates below: hours for less than two days, else days
+		-- dates below: hours for less than two days (with the day where a new one starts), else days
 		local n = pw >= 500 and 5 or (pw >= 300 and 4 or 3)
+		local lastDay
 		for k = 1, n do
 			local t = t0 + (t1 - t0) * (k - 1) / (n - 1)
 			local fs = xlab[k]
-			fs:SetText(data.span < 2 * 86400 and date("%H:%M", math.floor(t)) or dayText(t))
+			local text = dayText(t)
+			if data.span < 2 * 86400 then
+				local day = text
+				text = (day ~= lastDay and day .. "  " or "") .. date("%H:%M", math.floor(t))
+				lastDay = day
+			end
+			fs:SetText(text)
 			fs:ClearAllPoints()
 			if k == 1 then
 				fs:SetJustifyH("LEFT")
@@ -642,10 +654,11 @@ function K.Graph(parent, w, h)
 			for k = 1, #pts do
 				local p = pts[k]
 				local t = p[1]
-				if not seen[t] then
+				if not seen[t] and not p.edge then -- (edge: where the line comes in, nothing was seen then)
 					seen[t] = true
 					data.marks[#data.marks + 1] = {t = t, x = xOf(t)}
 				end
+				if opts.dots and p[2] ~= nil and not p.edge then dot(s.color, s.width + 3, xOf(t), y(p[2])) end
 				if p[2] ~= nil then
 					local x, yy = xOf(t), y(p[2])
 					local nxt = pts[k + 1]

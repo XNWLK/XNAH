@@ -17,7 +17,8 @@ local NONE = "|cff666666-|r"
 local DAY = 86400
 local MAX_OTHERS = 4 -- items besides the one picked
 local MAX_LISTS = 50 -- items that remember a compare list
-local RANGES = {{"7 days", 7}, {"30 days", 30}, {"90 days", 90}, {"1 year", 365}}
+local RANGES = {{"7 days", 7}, {"30 days", 30}, {"90 days", 90}, {"1 year", 365}, {"1 day", 1}}
+local RANGE_ORDER = {5, 1, 2, 3, 4} -- the buttons from left to right (the setting keeps the number in RANGES)
 X.Default("compareLists", {}) -- [picked item] = {t = last change, k = {other item keys}}
 X.Default("compareMode", "price") -- "price" or "pct"
 X.Default("compareRange", 2)      -- an index of RANGES
@@ -79,7 +80,7 @@ function X.CompareIndex(points)
 	end
 	local out = {}
 	for i, p in ipairs(points) do
-		out[i] = {p[1], (base and p[2]) and (p[2] / base * 100) or nil}
+		out[i] = {p[1], (base and p[2]) and (p[2] / base * 100) or nil, edge = p.edge}
 	end
 	return out
 end
@@ -90,9 +91,12 @@ function X.PriceChange(key, days)
 	return (now / past - 1) * 100
 end
 -- the points of an item for the graph: {t, price of one} (market value, else the lowest price)
-local function pricePoints(key, from)
+-- (day = the last 24 hours, X.HistoryOfDay)
+local function pricePoints(key, from, day)
 	local out = {}
-	for _, p in ipairs(X.History(key, from)) do out[#out + 1] = {p[1], p[3] or p[2]} end
+	for _, p in ipairs(day and X.HistoryOfDay(key, from + DAY) or X.History(key, from)) do
+		out[#out + 1] = {p[1], p[3] or p[2], edge = p.edge}
+	end
 	return out
 end
 
@@ -227,18 +231,20 @@ local function buildControls(page, w)
 	K.Tooltip(page.bandBtn, "Usual range", "Shows or hides the soft band behind the line of the item picked: where its " ..
 		"market value usually sat in the 30 days up to each day. A red dot: well over it; a green dot: well under it.")
 	page.ranges = {}
-	for i, r in ipairs(RANGES) do
+	for n, i in ipairs(RANGE_ORDER) do
+		local r = RANGES[i]
 		local b = K.Flat(page, 56, 18)
-		b:SetPoint("TOPRIGHT", -(#RANGES - i) * 60, -54)
+		b:SetPoint("TOPRIGHT", -(#RANGES - n) * 60, -54)
 		b:SetLabel(r[1])
 		b.label:SetJustifyH("CENTER")
 		b:SetScript("OnClick", function() X.S().compareRange = i fill(page, UI.itemKey) end)
-		K.Tooltip(b, r[1], "Shows the last " .. r[1] .. " on the graph.")
+		K.Tooltip(b, r[1], r[2] == 1 and "Shows the last 24 hours on the graph, a dot for each scan." or
+			("Shows the last " .. r[1] .. " on the graph."))
 		page.ranges[i] = b
 	end
 	page.hint = K.Label(page, GREY .. "Hover the graph for the numbers.|r", "GameFontHighlightSmall", "CENTER")
 	page.hint:SetPoint("TOP", page, "TOPLEFT", w / 2, -57)
-	page.hint:SetWidth(w - 480)
+	page.hint:SetWidth(w - 2 * #RANGES * 60)
 	page.hint:SetWordWrap(false)
 end
 
@@ -291,10 +297,12 @@ fill = function(page, key)
 		page.note:SetText(GREY .. (#keys - 1) .. " of " .. MAX_OTHERS .. " more items. Remembered for this item.|r")
 	end
 	-- the graph
-	local from = X.Now() - RANGES[ri][2] * DAY
+	local now = X.Now()
+	local day = RANGES[ri][2] == 1
+	local from = now - RANGES[ri][2] * DAY
 	local series, any, ever = {}, false, false
 	for i, k in ipairs(keys) do
-		local pts = pricePoints(k, from)
+		local pts = pricePoints(k, from, day)
 		if #pts > 0 then any = true end
 		if not ever and #pts == 0 and #X.History(k, 0, true) > 0 then ever = true end
 		if mode == "pct" then pts = X.CompareIndex(pts) end
@@ -302,13 +310,15 @@ fill = function(page, key)
 	end
 	local empty
 	if not any then
-		empty = ever and "No prices in this time - pick a longer range" or
+		empty = ever and (day and "No prices in the last 24 hours - scan, or pick a longer range" or
+			"No prices in this time - pick a longer range") or
 			"No prices yet - a scan or a search at the auction house brings the first"
 	end
 	page.bandBtn:SetShown(mode == "price")
 	page.bandBtn:SetSelected(S.usualBand and true or false)
-	local band = mode == "price" and S.usualBand and X.UsualBand and X.UsualBand(key, from) or nil
+	local band = mode == "price" and S.usualBand and X.UsualBand and X.UsualBand(key, day and from - DAY or from) or nil
 	page.graph:SetSeries(series, {legend = true, labels = mode == "pct" and "percent" or "money", empty = empty,
+		from = day and from or nil, to = day and now or nil, dots = day,
 		levels = mode == "pct" and {{v = 100, color = {0.6, 0.6, 0.6}, label = "start"}} or nil,
 		band = band and #band > 0 and {points = band, check = 1} or nil})
 	-- the table

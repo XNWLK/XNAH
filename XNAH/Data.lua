@@ -1397,6 +1397,24 @@ function X.History(key, from, raw)
 	end
 	return kept
 end
+-- the same for the last 24 hours before `now` (the "1 day" graphs): every scan in it, silly prices left out as in the
+-- 7-day graph. The first point is where the line from the last price before those 24 hours comes in (edge = true: worked
+-- out on the way between the two, not a scan); none when there is no such price in the week before. No scan in the 24
+-- hours: nothing.
+function X.HistoryOfDay(key, now)
+	local from = now - 86400
+	local out, before = {}, nil
+	for _, p in ipairs(X.History(key, from - 6 * 86400)) do
+		if p[1] < from then before = p elseif p[1] <= now + 60 then out[#out + 1] = p end
+	end
+	local first = out[1]
+	if before and first and first[1] > from then
+		local part = (from - before[1]) / (first[1] - before[1])
+		local function on(i) return before[i] and first[i] and before[i] + (first[i] - before[i]) * part or nil end
+		table.insert(out, 1, {from, on(2), on(3), nil, edge = true})
+	end
+	return out, from
+end
 function X.HistoryRaw(it, from)
 	local out = {}
 	local scans = unpackPoints(it.h)

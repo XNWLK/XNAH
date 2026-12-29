@@ -133,7 +133,7 @@ T.scene("39 notes: on the price graph - line, hover, right-click to add, change 
 	local panel = items(X)
 	local g = panel.graph
 	T.check("no notes yet", #g.GetInfo().notes, 0)
-	T.ok("the hint tells about the right-click", has(W.screen(panel), "right-click to add a note"), W.screen(panel))
+	T.ok("the hint tells about the right-click", has(W.screen(panel), "right-click for a note"), W.screen(panel))
 	local today = X.Day()
 	-- a note saved somewhere else shows on the graph at once (graphs shown draw again)
 	X.NoteSet(today - 10, "patch")

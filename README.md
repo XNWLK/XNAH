@@ -27,7 +27,7 @@ an item" to track it. Everything else fills in as you scan: once a day or more i
     - 12 numbers, each explained in plain words when you point at it: cheapest now, market value, usual price, now vs
       usual, trend, ups and downs, sells a day, listed vs normal, **fair price to buy**, **fair price to sell**, vendor
       price, crafting cost.
-    - a big price graph (7 days, 30 days, 90 days, a year) with your own sales and buys as dots, and a soft band of
+    - a big price graph (1 day with every scan, 7 days, 30 days, 90 days, a year) with your own sales and buys as dots, and a soft band of
       its **usual range** (where the price sat in the 30 days up to each day): a red dot when the price was well over
       it, a green dot when well under it. Click "Usual range" under the graph to hide it.
     - what is listed right now, as a price ladder (every price and how many are there).
