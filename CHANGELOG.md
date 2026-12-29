@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.25.0
+
+The price graphs have a 1 day view: every scan of the last 24 hours.
+
+- New button "1 day" next to 7 days, 30 days, 90 days and 1 year, on an item's Overview and on the Compare page.
+- Each scan is a dot, with the times along the bottom. The line comes in from the last price before those 24 hours, so
+  one scan is enough to see where the price is heading.
+- A /reload is enough.
+
 ## v0.24.0
 
 A big round of fixes: failed scans no longer look finished, usual prices follow real price moves, and syncing accounts keeps the whole price history.
